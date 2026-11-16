@@ -159,3 +159,53 @@ test('unknown old offer is not reported as successfully removed', () => scenario
     : new Response(null, { status: 404 });
   await assert.rejects(adapter.remove('old-offer'), /старом аккаунте/);
 }));
+
+test('Eldorado page route and offer route publish without Blob and without uploading images twice', () => scenario(async (_adapter, input) => {
+  delete process.env.BLOB_READ_WRITE_TOKEN;
+  delete process.env.BLOB_READ_WRITE_TOKEN_STORE_ID;
+  delete process.env.BLOB_STORE_ID;
+  delete process.env.BOT_NOTIFY_URL;
+  const { POST: publishPage } = await import('../src/app/api/collage-image/route.ts');
+  const { POST: publishOffer } = await import('../src/app/api/upload/route.ts');
+  const calls = [];
+  let images = 0;
+  globalThis.fetch = async (url, init) => {
+    calls.push(url);
+    if (url === tokenUrl) return Response.json({ accessToken: 'direct-token', expiresIn: 900 });
+    if (url === imageUrl) {
+      images++;
+      assert.equal(init.body.get('image').type, 'image/jpeg');
+      return Response.json({ localPaths: [`/offerimages/${images}-s.jpg`, `/offerimages/${images}-l.jpg`, `/offerimages/${images}-o.jpg`] });
+    }
+    assert.equal(url, createUrl, 'no Blob, image downloads or other remote requests');
+    const payload = JSON.parse(init.body);
+    assert.equal(payload.details.mainOfferImage.originalSizeImage, '1-o.jpg');
+    assert.equal(payload.details.offerImages[0].originalSizeImage, '2-o.jpg');
+    return Response.json({ id: 'direct-offer' }, { status: 201 });
+  };
+  const refs = [];
+  for (let i = 0; i < 2; i++) {
+    const response = await publishPage(new Request('https://seller.example/api/collage-image', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...input.images[0], accountId: input.account.accountId, marketplace: 'eldorado' }),
+    }));
+    assert.equal(response.status, 200);
+    refs.push((await response.json()).eldoradoImage);
+  }
+  const response = await publishOffer(new Request('https://seller.example/api/upload', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      ...input, ...input.account, images: [], imageUrls: [], eldoradoImages: refs,
+      marketplaces: ['eldorado'], dryRun: false,
+    }),
+  }));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.results[0].ok, true);
+  assert.equal(body.results[0].offerId, 'direct-offer');
+  assert.deepEqual(calls, [tokenUrl, imageUrl, imageUrl, createUrl]);
+  const fallback = await publishPage(new Request('https://seller.example/api/collage-image', {
+    method: 'POST', body: JSON.stringify({ ...input.images[0], accountId: 'epic-id', marketplace: 'gameboost' }),
+  }));
+  assert.equal(fallback.status, 503, 'GameBoost still explicitly requires public image hosting');
+}));

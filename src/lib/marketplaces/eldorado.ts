@@ -2,6 +2,7 @@ import { envOr } from '@/lib/env';
 import {
   redact,
   type CollageImage,
+  type EldoradoImage,
   type ListingInput,
   type MarketplaceAdapter,
   type UploadResult,
@@ -121,7 +122,21 @@ async function authorizedFetch(url: string, init: RequestInit): Promise<Response
   return send();
 }
 
-type OfferImage = { smallImage: string; largeImage: string; originalSizeImage: string };
+type OfferImage = EldoradoImage;
+
+/** Upload one page directly, avoiding public Blob storage and request-size limits. */
+export async function uploadEldoradoCollageImage(image: CollageImage): Promise<EldoradoImage> {
+  if (!eldorado.isConfigured()) {
+    throw new Error(`Не хватает настроек: ${eldorado.missingConfig().join(', ')}`);
+  }
+  const { default: sharp } = await import('sharp');
+  const jpeg = await sharp(Buffer.from(image.base64.replace(/^data:[^,]+,/, ''), 'base64'))
+    .jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+  return uploadImage(
+    new Blob([new Uint8Array(jpeg)], { type: 'image/jpeg' }),
+    image.filename.replace(/\.[a-z0-9]+$/i, '') + '.jpg',
+  );
+}
 
 /**
  * Загружает картинку туда же, куда её кладёт форма eldorado.gg:
@@ -337,7 +352,7 @@ export const eldorado: MarketplaceAdapter = {
       return { ...result, error: 'Для Eldorado нужны логин и пароль Epic, почта и пароль от почты для автовыдачи и кодов подтверждения.' };
     }
 
-    if (input.images.length === 0 && input.imageUrls.length === 0) {
+    if (!input.eldoradoImages?.length && input.images.length === 0 && input.imageUrls.length === 0) {
       return { ...result, error: 'Eldorado требует главную картинку — сначала сгенерируйте коллаж.' };
     }
 
@@ -345,8 +360,10 @@ export const eldorado: MarketplaceAdapter = {
     let response: Response;
     try {
       // По одной и по порядку: первая страница (карточка профиля) — главная.
-      const uploaded: OfferImage[] = [];
-      for (const page of await collagePages(input)) uploaded.push(await uploadImage(page.file, page.filename));
+      const uploaded: OfferImage[] = [...(input.eldoradoImages ?? [])];
+      if (!uploaded.length) {
+        for (const page of await collagePages(input)) uploaded.push(await uploadImage(page.file, page.filename));
+      }
       const [mainOfferImage, ...offerImages] = uploaded;
       Object.assign(payload.details, { mainOfferImage, offerImages });
       result.sentPayload = redact(payload);

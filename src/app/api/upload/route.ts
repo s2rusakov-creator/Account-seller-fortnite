@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/marketplaces';
 import { hostCollageImages, imageHostingConfigured } from '@/lib/marketplaces/image-hosting';
-import type { CollageImage, ListingInput, ListingStats, UploadResult } from '@/lib/marketplaces/types';
+import type { CollageImage, EldoradoImage, ListingInput, ListingStats, UploadResult } from '@/lib/marketplaces/types';
 import { MAX_TOTAL_IMAGE_BYTES, formatBytes, wireBytes } from '@/lib/upload-limits';
 import { notifyBot } from '@/lib/notify-bot';
 import { verifyLinkedMailbox } from '@/lib/bot-mailbox';
@@ -31,6 +31,7 @@ interface UploadBody {
   images?: { filename?: string; contentType?: string; base64?: string }[];
   /** Pages already published by /api/collage-image, sent instead of bytes. */
   imageUrls?: string[];
+  eldoradoImages?: EldoradoImage[];
 }
 
 type Checked = { error: string } | { input: ListingInput; ids: string[]; dryRun: boolean };
@@ -95,6 +96,12 @@ function validate(body: UploadBody): Checked {
     };
   }
 
+  if (body.eldoradoImages !== undefined && (!Array.isArray(body.eldoradoImages)
+    || body.eldoradoImages.some(image => !image || ['smallImage', 'largeImage', 'originalSizeImage']
+      .some(key => typeof image[key as keyof EldoradoImage] !== 'string' || !image[key as keyof EldoradoImage].trim())))) {
+    return { error: 'Некорректные ссылки загруженных картинок Eldorado.' };
+  }
+
   return {
     ids,
     dryRun,
@@ -107,6 +114,7 @@ function validate(body: UploadBody): Checked {
       // Pages the browser published one at a time before calling this, so a
       // listing is not capped at what one request body can carry.
       imageUrls: (body.imageUrls ?? []).filter((url) => typeof url === 'string' && url.length > 0),
+      eldoradoImages: body.eldoradoImages,
       title: body.title.trim(),
       description: body.description.trim(),
       price,
@@ -148,7 +156,7 @@ export async function POST(request: Request) {
   // GameBoost takes links, not uploads, so any pictures still travelling as
   // bytes have to be published before the offer can point at them. A dry run
   // skips this: it contacts no marketplace and should leave no files behind.
-  if (!checked.dryRun && checked.input.images.length) {
+  if (!checked.dryRun && checked.ids.includes('gameboost') && checked.input.images.length) {
     // Skipping quietly here would make the adapter fail later with "generate
     // the collage first" — which is wrong, and sends the seller off to
     // re-render a collage that already exists. Say what is actually missing.

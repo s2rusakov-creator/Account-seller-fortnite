@@ -12,6 +12,13 @@ export interface CollageImage {
   base64: string;
 }
 
+/** References returned by Eldorado's image upload, in collage page order. */
+export interface EldoradoImage {
+  smallImage: string;
+  largeImage: string;
+  originalSizeImage: string;
+}
+
 export interface DeliveryCredentials {
   login: string;
   password: string;
@@ -53,6 +60,7 @@ export interface ListingInput {
   stats: ListingStats;
   /** Hosted collage URLs; GameBoost takes links, not uploads. */
   imageUrls: string[];
+  eldoradoImages?: EldoradoImage[];
   title: string;
   description: string;
   price: number;

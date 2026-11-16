@@ -4,7 +4,7 @@ import type { MailboxOption } from '@/app/api/mailboxes/route';
 import type { CollagePage } from '@/lib/collage';
 import { loadHistory, recordUploads, type UploadRecord } from '@/lib/history';
 import { counted } from '@/lib/plural';
-import type { ListingStats, UploadResult } from '@/lib/marketplaces/types';
+import type { EldoradoImage, ListingStats, UploadResult } from '@/lib/marketplaces/types';
 import { useEffect, useState } from 'react';
 
 interface MarketplaceInfo {
@@ -125,8 +125,11 @@ export function UploadPanel({
    * all at the blob store at once is how a batch upload starts failing halfway
    * with no way to tell which pages made it.
    */
-  async function publishPages(): Promise<string[]> {
+  async function publishPages(): Promise<{ imageUrls: string[]; eldoradoImages: EldoradoImage[] }> {
     const urls: string[] = [];
+    const eldoradoImages: EldoradoImage[] = [];
+    // GameBoost needs public links; Eldorado alone uploads straight to its API.
+    const directEldorado = selected.length === 1 && selected[0] === 'eldorado';
     for (const [index, page] of pages.entries()) {
       setBusy(`Публикуем страницу ${index + 1} из ${pages.length}…`);
       setShare((index) / Math.max(1, pages.length));
@@ -134,17 +137,24 @@ export function UploadPanel({
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
+          marketplace: directEldorado ? 'eldorado' : 'gameboost',
           accountId,
           filename: page.filename,
           contentType: page.contentType,
           base64: page.dataUrl.split(',')[1] ?? '',
         }),
       });
-      const body = (await response.json()) as { url?: string; error?: string };
-      if (!response.ok || !body.url) throw new Error(body.error ?? 'Страница не опубликовалась');
-      urls.push(body.url);
+      const body = (await response.json()) as { url?: string; eldoradoImage?: EldoradoImage; error?: string };
+      if (!response.ok) throw new Error(body.error ?? 'Страница не опубликовалась');
+      if (directEldorado) {
+        if (!body.eldoradoImage) throw new Error('Eldorado не вернул загруженную картинку.');
+        eldoradoImages.push(body.eldoradoImage);
+      } else {
+        if (!body.url) throw new Error('Страница не опубликовалась');
+        urls.push(body.url);
+      }
     }
-    return urls;
+    return { imageUrls: urls, eldoradoImages };
   }
 
   async function submit(dryRun: boolean) {
@@ -155,7 +165,9 @@ export function UploadPanel({
     setBusy(dryRun ? 'Собираем payload…' : 'Готовим картинки…');
 
     try {
-      const imageUrls = dryRun ? [] : await publishPages();
+      const { imageUrls, eldoradoImages } = dryRun
+        ? { imageUrls: [], eldoradoImages: [] }
+        : await publishPages();
       if (!dryRun) {
         setBusy('Создаём офферы…');
         setShare(0.85);
@@ -177,6 +189,7 @@ export function UploadPanel({
           dryRun,
           credentials: { login, password, email, emailPassword, notes },
           imageUrls,
+          eldoradoImages,
         }),
       });
 

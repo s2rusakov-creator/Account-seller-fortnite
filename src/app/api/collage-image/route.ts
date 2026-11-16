@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { hostCollageImages, imageHostingConfigured } from '@/lib/marketplaces/image-hosting';
 import { MAX_TOTAL_IMAGE_BYTES, formatBytes, wireBytes } from '@/lib/upload-limits';
+import { uploadEldoradoCollageImage } from '@/lib/marketplaces/eldorado';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 /**
  * Publishes one collage page and returns its URL.
@@ -19,6 +21,7 @@ export const dynamic = 'force-dynamic';
  */
 
 interface Body {
+  marketplace?: 'eldorado' | 'gameboost';
   accountId?: string;
   filename?: string;
   contentType?: string;
@@ -26,13 +29,6 @@ interface Body {
 }
 
 export async function POST(request: Request) {
-  if (!imageHostingConfigured()) {
-    return NextResponse.json(
-      { error: 'Хранилище картинок не подключено — коллаж негде опубликовать.' },
-      { status: 503 },
-    );
-  }
-
   let body: Body;
   try {
     body = (await request.json()) as Body;
@@ -41,6 +37,9 @@ export async function POST(request: Request) {
   }
 
   const { accountId, filename, contentType, base64 } = body;
+  if (body.marketplace !== undefined && body.marketplace !== 'eldorado' && body.marketplace !== 'gameboost') {
+    return NextResponse.json({ error: 'Неизвестная площадка для картинки.' }, { status: 400 });
+  }
   if (!accountId || !filename || !contentType || !base64) {
     return NextResponse.json(
       { error: 'Нужны accountId, filename, contentType и base64.' },
@@ -63,6 +62,16 @@ export async function POST(request: Request) {
   }
 
   try {
+    if (body.marketplace === 'eldorado') {
+      const eldoradoImage = await uploadEldoradoCollageImage({ filename, contentType, base64 });
+      return NextResponse.json({ eldoradoImage, filename });
+    }
+    if (!imageHostingConfigured()) {
+      return NextResponse.json(
+        { error: 'Хранилище картинок GameBoost не подключено — коллаж негде опубликовать.' },
+        { status: 503 },
+      );
+    }
     const [hosted] = await hostCollageImages([{ filename, contentType, base64 }], accountId);
     return NextResponse.json({ url: hosted.url, filename: hosted.filename });
   } catch (caught) {

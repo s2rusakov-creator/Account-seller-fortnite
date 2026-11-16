@@ -11,7 +11,7 @@ import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 
 const src = join(dirname(dirname(fileURLToPath(import.meta.url))), 'src');
 
@@ -19,11 +19,13 @@ const src = join(dirname(dirname(fileURLToPath(import.meta.url))), 'src');
 const CANDIDATES = ['.ts', '.tsx', '.json', '/index.ts'];
 
 function firstThatExists(base) {
-  return [base, ...CANDIDATES.map((suffix) => base + suffix)].find((path) => existsSync(path));
+  return [base, ...CANDIDATES.map((suffix) => base + suffix)]
+    .find((path) => existsSync(path) && statSync(path).isFile());
 }
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === 'next/server') return nextResolve('next/server.js', context);
     // The `@/` alias, which tsconfig defines and Node does not.
     if (specifier.startsWith('@/')) {
       const resolved = firstThatExists(join(src, specifier.slice(2)));
