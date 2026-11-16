@@ -309,6 +309,12 @@ export function UploadPanel({
               Почта подставлена из бота — за этой продажей закреплён {mailboxNote}.
             </p>
           )}
+          {selected.includes('eldorado') && (
+            <p className="muted" style={{ flex: '1 1 100%', margin: 0, fontSize: 12.5 }}>
+              Eldorado: передайте покупателю рабочую почту и пароль от неё. Коды подтверждения Epic
+              должны приходить на эту почту; доступ через отдельное приложение 2FA нужно настроить до продажи.
+            </p>
+          )}
           <input
             type="text"
             placeholder="Примечание покупателю"

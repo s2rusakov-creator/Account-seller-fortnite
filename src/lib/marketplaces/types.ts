@@ -30,6 +30,8 @@ export interface DeliveryCredentials {
 export interface ListingStats {
   totalItems?: number;
   outfitCount?: number;
+  emoteCount?: number;
+  pickaxeCount?: number;
   /** Cosmetics from Chapter 1 seasons 1–4 — what a listing calls OG. */
   ogCount?: number;
   /** Names of the unobtainable cosmetics found on the account. */
@@ -85,8 +87,7 @@ export interface MarketplaceAdapter {
    * Снимает объявление с площадки.
    *
    * Проданный аккаунт, объявление которого продолжает висеть, — это второй
-   * покупатель, спор и штраф площадки. Метод есть не у всех: Eldorado ждёт
-   * свой путь в переменной, и там, где снятия нет, остаётся ссылка на оффер.
+   * покупатель, спор и штраф площадки. Оба адаптера используют API площадки и идентификатор оффера.
    */
   remove?(offerId: string): Promise<void>;
 }
@@ -101,7 +102,7 @@ export interface MarketplaceAdapter {
  * sold into the dry-run preview on screen.
  */
 export function redact(payload: unknown): unknown {
-  const secretKey = /pass|password|secret|token|credential|login|email/i;
+  const secretKey = /pass|password|secret|token|credential|login|email|accountDeliveryDetails|additionalInfo/i;
 
   const mask = (value: unknown): unknown => {
     if (typeof value === 'string') return value.length > 0 ? '***скрыто***' : value;

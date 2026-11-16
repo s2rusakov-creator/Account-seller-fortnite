@@ -114,6 +114,8 @@ export default function Home() {
     return {
       totalItems: sorted.length,
       outfitCount: sorted.filter((item) => item.type === 'outfit').length,
+      emoteCount: sorted.filter((item) => item.type === 'emote').length,
+      pickaxeCount: sorted.filter((item) => item.type === 'pickaxe').length,
       ogCount,
       notable: headlineItems(sorted),
       accountLevel: locker.stats.accountLevel,
