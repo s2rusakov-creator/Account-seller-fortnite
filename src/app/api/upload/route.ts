@@ -153,43 +153,20 @@ export async function POST(request: Request) {
     catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 409 }); }
   }
 
-  // GameBoost takes links, not uploads, so any pictures still travelling as
-  // bytes have to be published before the offer can point at them. A dry run
-  // skips this: it contacts no marketplace and should leave no files behind.
-  if (!checked.dryRun && checked.ids.includes('gameboost') && checked.input.images.length) {
-    // Skipping quietly here would make the adapter fail later with "generate
-    // the collage first" — which is wrong, and sends the seller off to
-    // re-render a collage that already exists. Say what is actually missing.
-    if (!imageHostingConfigured()) {
-      return NextResponse.json(
-        {
-          error:
-            'Коллаж негде опубликовать: хранилище картинок не подключено. GameBoost принимает ' +
-            'ссылки, а не загрузки, — подключите Vercel Blob к проекту (он сам задаст токен).',
-        },
-        { status: 503 },
-      );
-    }
-
-    try {
-      const hosted = await hostCollageImages(checked.input.images, checked.input.account.accountId);
-      // Appended, not assigned: the caller may have published most pages one
-      // at a time and sent the last one's bytes along, and replacing here
-      // would drop every picture but that one from the listing.
-      checked.input.imageUrls = [...checked.input.imageUrls, ...hosted.map((image) => image.url)];
-    } catch (error) {
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : 'Не удалось опубликовать коллаж' },
-        { status: 502 },
-      );
-    }
-  }
-
   const results: UploadResult[] = await Promise.all(
     checked.ids.map(async (id) => {
       const adapter = getAdapter(id)!;
       try {
-        return await adapter.upload(checked.input, { dryRun: checked.dryRun });
+        const input = { ...checked.input, imageUrls: [...checked.input.imageUrls] };
+        // Blob belongs only to GameBoost. Its failures cannot abort Eldorado.
+        if (id === 'gameboost' && !checked.dryRun && input.images.length) {
+          if (!imageHostingConfigured()) {
+            throw new Error('Для GameBoost подключите хранилище картинок Vercel Blob.');
+          }
+          const hosted = await hostCollageImages(input.images, input.account.accountId);
+          input.imageUrls.push(...hosted.map(image => image.url));
+        }
+        return await adapter.upload(input, { dryRun: checked.dryRun });
       } catch (error) {
         return {
           marketplace: adapter.id,

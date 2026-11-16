@@ -4,7 +4,8 @@ import type { MailboxOption } from '@/app/api/mailboxes/route';
 import type { CollagePage } from '@/lib/collage';
 import { loadHistory, recordUploads, type UploadRecord } from '@/lib/history';
 import { counted } from '@/lib/plural';
-import type { EldoradoImage, ListingStats, UploadResult } from '@/lib/marketplaces/types';
+import type { ListingStats, UploadResult } from '@/lib/marketplaces/types';
+import { prepareMarketplaceImages } from '@/lib/publish-images';
 import { useEffect, useState } from 'react';
 
 interface MarketplaceInfo {
@@ -118,45 +119,6 @@ export function UploadPanel({
       .catch(() => setMarkets([]));
   }, []);
 
-  /**
-   * Publishes each page and returns its URL.
-   *
-   * Sequential on purpose: a locker can be twenty-four pages, and firing them
-   * all at the blob store at once is how a batch upload starts failing halfway
-   * with no way to tell which pages made it.
-   */
-  async function publishPages(): Promise<{ imageUrls: string[]; eldoradoImages: EldoradoImage[] }> {
-    const urls: string[] = [];
-    const eldoradoImages: EldoradoImage[] = [];
-    // GameBoost needs public links; Eldorado alone uploads straight to its API.
-    const directEldorado = selected.length === 1 && selected[0] === 'eldorado';
-    for (const [index, page] of pages.entries()) {
-      setBusy(`Публикуем страницу ${index + 1} из ${pages.length}…`);
-      setShare((index) / Math.max(1, pages.length));
-      const response = await fetch('/api/collage-image', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          marketplace: directEldorado ? 'eldorado' : 'gameboost',
-          accountId,
-          filename: page.filename,
-          contentType: page.contentType,
-          base64: page.dataUrl.split(',')[1] ?? '',
-        }),
-      });
-      const body = (await response.json()) as { url?: string; eldoradoImage?: EldoradoImage; error?: string };
-      if (!response.ok) throw new Error(body.error ?? 'Страница не опубликовалась');
-      if (directEldorado) {
-        if (!body.eldoradoImage) throw new Error('Eldorado не вернул загруженную картинку.');
-        eldoradoImages.push(body.eldoradoImage);
-      } else {
-        if (!body.url) throw new Error('Страница не опубликовалась');
-        urls.push(body.url);
-      }
-    }
-    return { imageUrls: urls, eldoradoImages };
-  }
-
   async function submit(dryRun: boolean) {
     if (dealId && !dealReady) { setError('Дождитесь загрузки почты выбранной сделки или откройте карточку в боте заново.'); return; }
     setError(null);
@@ -165,45 +127,57 @@ export function UploadPanel({
     setBusy(dryRun ? 'Собираем payload…' : 'Готовим картинки…');
 
     try {
-      const { imageUrls, eldoradoImages } = dryRun
-        ? { imageUrls: [], eldoradoImages: [] }
-        : await publishPages();
+      const { imageUrls, eldoradoImages, ready, failures } = dryRun
+        ? { imageUrls: [], eldoradoImages: [], ready: selected, failures: [] }
+        : await prepareMarketplaceImages(selected, pages, accountId, (label, share) => {
+          setBusy(label); setShare(share * 0.8);
+        });
       if (!dryRun) {
         setBusy('Создаём офферы…');
         setShare(0.85);
       }
 
-      const response = await fetch('/api/upload', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          accountId,
-          dealId: dealId || undefined,
-          displayName,
-          stats,
-          title,
-          description,
-          price: Number(price),
-          currency,
-          marketplaces: selected,
-          dryRun,
-          credentials: { login, password, email, emailPassword, notes },
-          imageUrls,
-          eldoradoImages,
-        }),
-      });
+      let published: UploadResult[] = [];
+      if (ready.length) {
+        const response = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            accountId,
+            dealId: dealId || undefined,
+            displayName,
+            stats,
+            title,
+            description,
+            price: Number(price),
+            currency,
+            marketplaces: ready,
+            dryRun,
+            credentials: { login, password, email, emailPassword, notes },
+            imageUrls,
+            eldoradoImages,
+          }),
+        });
 
-      const body = (await response.json()) as { results?: UploadResult[]; error?: string };
-      if (!response.ok) throw new Error(body.error ?? 'Загрузка не удалась');
+        const body = (await response.json()) as { results?: UploadResult[]; error?: string };
+        if (!response.ok) throw new Error(body.error ?? 'Загрузка не удалась');
 
-      const list = body.results ?? [];
+        published = body.results ?? [];
+      }
+      const list = [...published, ...failures];
       setShare(1);
       setResults(list);
       if (!dryRun) {
         setHistory(
           recordUploads(list, { displayName, price: Number(price), currency, itemCount }),
         );
-        if (list.some((entry) => entry.ok)) onUploaded?.();
+        if (list.some((entry) => entry.ok)) {
+          onUploaded?.();
+          // A retry after partial success must not duplicate successful offers.
+          if (list.some((entry) => !entry.ok)) {
+            setSelected(list.filter((entry) => !entry.ok).map((entry) => entry.marketplace));
+          }
+        }
       }
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Загрузка не удалась');

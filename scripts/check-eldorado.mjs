@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
+import { prepareMarketplaceImages } from '../src/lib/publish-images.ts';
 
 const origin = 'https://www.eldorado.gg';
 const tokenUrl = `${origin}/api/authentication/seller/token`;
@@ -208,4 +209,39 @@ test('Eldorado page route and offer route publish without Blob and without uploa
     method: 'POST', body: JSON.stringify({ ...input.images[0], accountId: 'epic-id', marketplace: 'gameboost' }),
   }));
   assert.equal(fallback.status, 503, 'GameBoost still explicitly requires public image hosting');
+  const combined = await publishOffer(new Request('https://seller.example/api/upload', {
+    method: 'POST', body: JSON.stringify({
+      ...input, ...input.account, eldoradoImages: refs, marketplaces: ['gameboost', 'eldorado'], dryRun: false,
+    }),
+  }));
+  assert.equal(combined.status, 200);
+  const combinedResults = (await combined.json()).results;
+  assert.equal(combinedResults.find(r => r.marketplace === 'gameboost').ok, false);
+  assert.equal(combinedResults.find(r => r.marketplace === 'eldorado').ok, true);
 }));
+
+for (const failing of ['gameboost', 'eldorado', null]) {
+  test(`browser prepares both marketplaces independently when ${failing ?? 'neither'} fails`, async () => {
+    const original = globalThis.fetch, calls = [];
+    const pages = [1, 2].map(n => ({ filename: `page-${n}.webp`, contentType: 'image/webp', dataUrl: 'data:image/webp;base64,AAAA', itemCount: 1 }));
+    try {
+      globalThis.fetch = async (_url, init) => {
+        const { marketplace, filename } = JSON.parse(init.body);
+        calls.push([marketplace, filename]);
+        if (marketplace === failing && filename === 'page-2.webp') {
+          return Response.json({ error: 'storage refused' }, { status: 502 });
+        }
+        return Response.json(marketplace === 'eldorado'
+          ? { eldoradoImage: { smallImage: filename, largeImage: filename, originalSizeImage: filename } }
+          : { url: `https://images.example/${filename}` });
+      };
+      const result = await prepareMarketplaceImages(['gameboost', 'eldorado'], pages, 'epic-id', () => {});
+      assert.deepEqual(result.ready, ['gameboost', 'eldorado'].filter(id => id !== failing));
+      assert.equal(result.failures.length, failing ? 1 : 0);
+      if (failing) assert.equal(result.failures[0].marketplace, failing);
+      assert.equal(result.eldoradoImages.length, failing === 'eldorado' ? 0 : 2, 'never publish a partially uploaded collage');
+      assert.equal(result.imageUrls.length, failing === 'gameboost' ? 0 : 2);
+      assert.equal(calls.length, 4, 'failure must not skip the other marketplace');
+    } finally { globalThis.fetch = original; }
+  });
+}

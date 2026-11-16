@@ -1,4 +1,4 @@
-import { put } from '@vercel/blob';
+import { BlobAccessError, put } from '@vercel/blob';
 import { createHash } from 'node:crypto';
 import { envOr } from '@/lib/env';
 import type { CollageImage } from './types';
@@ -93,7 +93,15 @@ export async function hostCollageImages(
           addRandomSuffix: false,
           allowOverwrite:true,
         },
-      );
+      ).catch((error: unknown) => {
+        if (error instanceof BlobAccessError) {
+          throw new Error(
+            'Хранилище картинок GameBoost отклонило доступ. Переподключите Blob к проекту Fortnite ' +
+            'в Vercel или обновите BLOB_READ_WRITE_TOKEN от этого хранилища и выполните Redeploy.',
+          );
+        }
+        throw error;
+      });
       return { url: blob.url, filename: image.filename };
     }),
   );
