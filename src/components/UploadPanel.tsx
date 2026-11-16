@@ -51,6 +51,8 @@ export function UploadPanel({
   const [selected, setSelected] = useState<string[]>([]);
   const [price, setPrice] = useState('');
   const [currency, setCurrency] = useState('USD');
+  const [vbucksOverride, setVbucksOverride] = useState('');
+  useEffect(() => setVbucksOverride(''), [accountId]);
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
@@ -146,7 +148,10 @@ export function UploadPanel({
             accountId,
             dealId: dealId || undefined,
             displayName,
-            stats,
+            stats: {
+              ...stats,
+              vbucks: stats.vbucks ?? (vbucksOverride.trim() ? Number(vbucksOverride) : undefined),
+            },
             title,
             description,
             price: Number(price),
@@ -233,6 +238,20 @@ export function UploadPanel({
       <p className="note" style={{ margin: '8px 0 12px' }}>
         GameBoost считает в евро и не принимает меньше 0.99 — валюта здесь для Eldorado.
       </p>
+      {selected.includes('eldorado') && stats.vbucks == null && (
+        <label className="note" style={{ display: 'grid', gap: 6, marginBottom: 14 }}>
+          Баланс В-Баксов не прочитан. Укажите фактическое количество для Eldorado.
+          <input
+            type="number"
+            min={0}
+            max={50000}
+            step={1}
+            placeholder="В-Баксы, например 1500"
+            value={vbucksOverride}
+            onChange={(event) => setVbucksOverride(event.target.value)}
+          />
+        </label>
+      )}
 
       <details className="pack" open style={{ marginBottom: 14 }}>
         <summary>

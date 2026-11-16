@@ -203,9 +203,9 @@ async function collagePages(input: ListingInput): Promise<{ file: Blob; filename
   return pages;
 }
 
-/** Select IDs from /api/library/16/Account/attributes/offers.
- * Numeric alternatives are an Eldorado experiment; use the established select IDs.
- * Unknown values use Other, never an invented zero or an inferred OG designation.
+/** /api/library/16/Account/attributes/offers requires numeric fields as well
+ * as the legacy select fields. A range does not satisfy a numeric requirement.
+ * Unknown values are omitted, never replaced with a fabricated zero.
  */
 function countBucket(value: number | undefined, prefix: string): string {
   if (value == null || !Number.isFinite(value) || value < 1) return prefix + '-other';
@@ -222,13 +222,37 @@ function offerAttributes(input: ListingInput) {
   const vbucks = v == null || !Number.isFinite(v) || v < 1 ? 'vbucks-other'
     : v < 500 ? 'vbucks-1499' : v < 1000 ? 'vbucks-500999'
     : v < 2000 ? 'vbucks-1199' : v < 5000 ? 'vbucks-2499' : 'vbucks-5';
-  return [
+  const selects = [
     ['fortnite-account-type', 'other'],
     ['fortnite-emotes', countBucket(stats.emoteCount, 'emotes')],
     ['fortnite-outfits-skins', countBucket(stats.outfitCount, 'outfits')],
     ['fortnite-pickaxes', countBucket(stats.pickaxeCount, 'pickaxes')],
     ['fortnite-vbucks', vbucks],
   ].map(([id, value]) => ({ id, type: 'Select', values: [value] }));
+  const numeric = [
+    { id: 'fortnite-emotes-numeric', value: stats.emoteCount },
+    { id: 'fortnite-outfits-skins-numeric', value: stats.outfitCount },
+    { id: 'fortnite-pickaxes-numeric', value: stats.pickaxeCount },
+    // Metadata: units K, precision 1 (1,500 V-Bucks -> 1.5).
+    { id: 'fortnite-v-bucks-numeric', value: v == null ? undefined : Math.round(v / 100) / 10 },
+  ].filter(attribute => attribute.value != null && Number.isFinite(attribute.value))
+    .map(attribute => ({ ...attribute, type: 'Numeric' }));
+  return [...selects, ...numeric];
+}
+
+function statsError(input: ListingInput): string | undefined {
+  const fields: [string, number | undefined, number][] = [
+    ['Эмоции', input.stats.emoteCount, 1700],
+    ['Скины', input.stats.outfitCount, 2800],
+    ['Кирки', input.stats.pickaxeCount, 2300],
+    ['В-Баксы', input.stats.vbucks, 50_000],
+  ];
+  for (const [label, value, max] of fields) {
+    if (value == null) return `Eldorado требует точное количество «${label}». Обновите данные раздевалки; неизвестный баланс В-Баксов можно указать в форме оффера.`;
+    if (!Number.isInteger(value) || value < 0 || value > max) {
+      return `Eldorado: «${label}» должно быть целым числом от 0 до ${max}.`;
+    }
+  }
 }
 
 /** Почтовый веб-интерфейс по домену — Eldorado показывает его покупателю рядом с паролем. */
@@ -347,6 +371,9 @@ export const eldorado: MarketplaceAdapter = {
     if (!this.isConfigured()) {
       return { ...result, error: `Не хватает настроек: ${this.missingConfig().join(', ')}` };
     }
+
+    const invalidStats = statsError(input);
+    if (invalidStats) return { ...result, error: invalidStats };
 
     if (!input.credentials.login || !input.credentials.password || !input.credentials.email || !input.credentials.emailPassword) {
       return { ...result, error: 'Для Eldorado нужны логин и пароль Epic, почта и пароль от почты для автовыдачи и кодов подтверждения.' };

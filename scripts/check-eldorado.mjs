@@ -41,12 +41,18 @@ test('dry run uses Fortnite fields and masks delivery secrets without making req
   const payload = adapter.buildPayload(input);
   assert.equal(payload.augmentedGame.gameId, '16');
   assert.equal(payload.augmentedGame.tradeEnvironmentId, '0');
-  const attrs = Object.fromEntries(payload.augmentedGame.offerAttributes.map(a => [a.id, a.values[0]]));
+  const attrs = Object.fromEntries(payload.augmentedGame.offerAttributes.filter(a => a.type === 'Select').map(a => [a.id, a.values[0]]));
   assert.deepEqual(attrs, {
     'fortnite-account-type': 'other', 'fortnite-emotes': 'emotes-5099',
     'fortnite-outfits-skins': 'outfits-100199', 'fortnite-pickaxes': 'pickaxes-other',
     'fortnite-vbucks': 'vbucks-1199',
   });
+  assert.deepEqual(payload.augmentedGame.offerAttributes.filter(a => a.type === 'Numeric'), [
+    { id: 'fortnite-emotes-numeric', type: 'Numeric', value: 50 },
+    { id: 'fortnite-outfits-skins-numeric', type: 'Numeric', value: 152 },
+    { id: 'fortnite-pickaxes-numeric', type: 'Numeric', value: 0 },
+    { id: 'fortnite-v-bucks-numeric', type: 'Numeric', value: 1.5 },
+  ]);
   assert.equal(payload.accountDeliveryDetails[0].accountDetails.accountPassword, 'epic-password');
   const result = await adapter.upload(input, { dryRun: true });
   assert.equal(result.ok, true);
@@ -91,6 +97,12 @@ test('token, JPEG images and live offer are sent in order; cached token is reuse
     }
     if (url === createUrl) {
       const payload = JSON.parse(init.body);
+      // All four numeric fields are required independently of legacy ranges.
+      const numeric = Object.fromEntries(payload.augmentedGame.offerAttributes.filter(a => a.type === 'Numeric').map(a => [a.id, a.value]));
+      assert.deepEqual(numeric, {
+        'fortnite-emotes-numeric': 50, 'fortnite-outfits-skins-numeric': 152,
+        'fortnite-pickaxes-numeric': 0, 'fortnite-v-bucks-numeric': 1.5,
+      });
       assert.equal(payload.details.mainOfferImage.originalSizeImage, '1-o.jpg');
       assert.equal(payload.details.offerImages[0].originalSizeImage, '2-o.jpg');
       assert.equal(payload.accountDeliveryDetails[0].accountDetails.accountPassword, 'epic-password');
@@ -105,6 +117,21 @@ test('token, JPEG images and live offer are sent in order; cached token is reuse
   for (const secret of Object.values(input.credentials)) assert.ok(!JSON.stringify(result).includes(secret));
   await adapter.remove('new-offer');
   assert.deepEqual(calls, [tokenUrl, imageUrl, imageUrl, createUrl, `${origin}/api/flexibleOffersUser/me/new-offer`]);
+}));
+
+test('missing and invalid numeric stats fail before contacting Eldorado; zero is a real value', () => scenario(async (adapter, input) => {
+  globalThis.fetch = () => { throw new Error('invalid stats must not contact API'); };
+  for (const key of ['emoteCount', 'outfitCount', 'pickaxeCount', 'vbucks']) {
+    const stats = { ...input.stats }; delete stats[key];
+    const result = await adapter.upload({ ...input, stats }, { dryRun: false });
+    assert.equal(result.ok, false); assert.match(result.error, /точное количество/);
+  }
+  for (const value of [-1, 0.5, 1701, Infinity]) {
+    const result = await adapter.upload({ ...input, stats: { ...input.stats, emoteCount: value } }, { dryRun: false });
+    assert.equal(result.ok, false); assert.match(result.error, /целым числом/);
+  }
+  const payload = adapter.buildPayload({ ...input, stats: { emoteCount: 0, outfitCount: 0, pickaxeCount: 0, vbucks: 0 } });
+  assert.equal(payload.augmentedGame.offerAttributes.filter(a => a.type === 'Numeric' && a.value === 0).length, 4);
 }));
 
 test('401 refreshes once; persistent refusal stops after one retry', () => scenario(async (adapter) => {
