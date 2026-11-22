@@ -10,8 +10,9 @@
     "build:catalog": "node scripts/build-catalog.mjs",
     "check:catalog": "node scripts/check-catalog.mjs",
     "check:publication": "node --test scripts/check-publication.mjs",
-    "check": "npm run typecheck && npm run check:catalog && npm run check:publication && npm run check:eldorado",
-    "check:eldorado": "node --import ./scripts/alias-hook.mjs --test scripts/check-eldorado.mjs"
+    "check": "npm run typecheck && npm run check:catalog && npm run check:publication && npm run check:eldorado && npm run check:mailbox-provider",
+    "check:eldorado": "node --import ./scripts/alias-hook.mjs --test scripts/check-eldorado.mjs",
+    "check:mailbox-provider": "node --import ./scripts/alias-hook.mjs --test scripts/check-mailbox-provider.mjs"
   },
   "dependencies": {
     "@upstash/ratelimit": "^2.0.8",

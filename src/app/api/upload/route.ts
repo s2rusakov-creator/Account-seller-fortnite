@@ -4,6 +4,7 @@ import { hostCollageImages, imageHostingConfigured } from '@/lib/marketplaces/im
 import type { CollageImage, EldoradoImage, ListingInput, ListingStats, UploadResult } from '@/lib/marketplaces/types';
 import { MAX_TOTAL_IMAGE_BYTES, formatBytes, wireBytes } from '@/lib/upload-limits';
 import { notifyBot } from '@/lib/notify-bot';
+import { botEmailProvider } from '@/lib/bot-email-provider';
 import { verifyLinkedMailbox } from '@/lib/bot-mailbox';
 
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,7 @@ interface UploadBody {
     password?: string;
     email?: string;
     emailPassword?: string;
+    emailProvider?: 'auto' | 'firstmail';
     notes?: string;
   };
   images?: { filename?: string; contentType?: string; base64?: string }[];
@@ -124,6 +126,7 @@ function validate(body: UploadBody): Checked {
         password,
         email: body.credentials?.email?.trim() || undefined,
         emailPassword: body.credentials?.emailPassword || undefined,
+        emailProvider: body.credentials?.emailProvider === 'firstmail' ? 'firstmail' : 'auto',
         notes: body.credentials?.notes?.trim() || undefined,
       },
       images,
@@ -149,8 +152,17 @@ export async function POST(request: Request) {
   const checked = validate(body);
   if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: 400 });
   if (body.dealId) {
-    try { await verifyLinkedMailbox(request, body.dealId, 'fn', checked.input.credentials); }
+    try {
+      const box = await verifyLinkedMailbox(request, body.dealId, 'fn', checked.input.credentials);
+      checked.input.credentials.emailProvider = box.provider === 'firstmail' ? 'firstmail' : 'auto';
+    }
     catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 409 }); }
+  }
+
+  if (!body.dealId) {
+    try {
+      checked.input.credentials.emailProvider = await botEmailProvider(request, checked.input.credentials.email) ?? checked.input.credentials.emailProvider;
+    } catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 503 }); }
   }
 
   const results: UploadResult[] = await Promise.all(

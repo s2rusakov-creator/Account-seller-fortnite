@@ -1,4 +1,4 @@
-export interface LinkedMailbox { found: true; dealId: string; address: string; password: string; label?: string }
+export interface LinkedMailbox { found: true; dealId: string; address: string; password: string; label?: string; provider?: string }
 
 /** Explicit deal requests must fail closed instead of selecting the latest/free mailbox. */
 export async function linkedMailbox(request: Request, dealId: string, game: 'bs' | 'fn', tag?: string): Promise<LinkedMailbox> {
@@ -22,9 +22,10 @@ export async function linkedMailbox(request: Request, dealId: string, game: 'bs'
   }
 }
 
-export async function verifyLinkedMailbox(request: Request, dealId: string, game: 'bs' | 'fn', credentials: { email?: string; emailPassword?: string }, tag?: string): Promise<void> {
+export async function verifyLinkedMailbox(request: Request, dealId: string, game: 'bs' | 'fn', credentials: { email?: string; emailPassword?: string }, tag?: string): Promise<LinkedMailbox> {
   const box = await linkedMailbox(request, dealId, game, tag);
   if (credentials.email?.trim().toLowerCase() !== box.address.toLowerCase() || credentials.emailPassword !== box.password) {
     throw new Error('Почта не совпадает с выбранной сделкой. Откройте её карточку в боте заново.');
   }
+  return box;
 }

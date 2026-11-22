@@ -1,5 +1,6 @@
 'use client';
 
+import { emailProviderUrl, type EmailProvider } from '@/lib/email-provider';
 import type { MailboxOption } from '@/app/api/mailboxes/route';
 import type { CollagePage } from '@/lib/collage';
 import { loadHistory, recordUploads, type UploadRecord } from '@/lib/history';
@@ -57,6 +58,23 @@ export function UploadPanel({
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
   const [emailPassword, setEmailPassword] = useState('');
+  const [providerMailbox, setProviderMailbox] = useState<{ email: string; provider: EmailProvider } | null>(null);
+  const emailProvider = providerMailbox?.email === email.trim().toLowerCase() ? providerMailbox.provider : 'auto';
+  useEffect(() => {
+    const address = email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(address)) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void fetch('/api/email-provider', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: address }),
+      }).then(async response => {
+        if (!response.ok) return;
+        const data = await response.json() as { provider: EmailProvider };
+        if (!cancelled) setProviderMailbox({ email: address, provider: data.provider });
+      }).catch(() => {});
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [email]);
   const [notes, setNotes] = useState('');
   /** Адрес, подставленный из бота, — подпись под полями автовыдачи. */
   const [mailboxNote, setMailboxNote] = useState<string | null>(null);
@@ -91,12 +109,13 @@ export function UploadPanel({
 
         const response = await fetch(`/api/mailbox${selectedDeal ? `?dealId=${encodeURIComponent(selectedDeal)}` : ''}`);
         if (!response.ok) { if (selectedDeal) throw new Error('Сделка недоступна. Откройте карточку в боте заново.'); return; }
-        const data = (await response.json()) as { found?: boolean; address?: string; password?: string | null; label?: string };
+        const data = (await response.json()) as { found?: boolean; address?: string; password?: string | null; label?: string; provider?: string };
         if (cancelled) return;
         if (!data.found || !data.address) { if (selectedDeal) throw new Error('Не найдена почта выбранной сделки.'); return; }
         setEmail((current) => current || data.address!);
         setEmailPassword((current) => current || data.password || '');
         setMailboxNote(data.address);
+        setProviderMailbox({ email: data.address.toLowerCase(), provider: data.provider === 'firstmail' ? 'firstmail' : 'auto' });
         if (selectedDeal) { setDealLabel(data.label || ''); setDealReady(true); setLogin(current => current || data.address!); }
       } catch (error) {
         if (selectedDeal && !cancelled) setError((error as Error).message);
@@ -158,7 +177,7 @@ export function UploadPanel({
             currency,
             marketplaces: ready,
             dryRun,
-            credentials: { login, password, email, emailPassword, notes },
+            credentials: { login, password, email, emailPassword, emailProvider, notes },
             imageUrls,
             eldoradoImages,
           }),
@@ -282,6 +301,7 @@ export function UploadPanel({
                 setEmail(event.target.value);
                 // Пароль идёт вместе с адресом: порознь их и путают.
                 if (picked) setEmailPassword(picked.password ?? '');
+                setProviderMailbox(picked ? { email: picked.address.toLowerCase(), provider: picked.provider === 'firstmail' ? 'firstmail' : 'auto' } : null);
                 setMailboxNote(picked ? picked.address : null);
               }}
               style={{ flex: '1 1 100%', minWidth: 0, background: 'var(--surface)' }}
@@ -310,6 +330,9 @@ export function UploadPanel({
             autoComplete="off"
             style={{ flex: '1 1 45%', minWidth: 0, background: 'var(--surface)' }}
           />
+          {email && <p className="muted" style={{ flex: '1 1 100%', margin: 0, fontSize: 12.5 }}>
+            Provider URL: <a href={emailProviderUrl(email, emailProvider)} target="_blank" rel="noreferrer">{emailProviderUrl(email, emailProvider)}</a>
+          </p>}
           {mailboxNote && (
             <p className="muted" style={{ flex: '1 1 100%', margin: 0, fontSize: 12.5 }}>
               Почта подставлена из бота — за этой продажей закреплён {mailboxNote}.

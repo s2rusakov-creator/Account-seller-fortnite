@@ -6,6 +6,7 @@ export interface MailboxOption {
   dealId: string;
   address: string;
   password: string | null;
+  provider?: string;
 }
 
 /**

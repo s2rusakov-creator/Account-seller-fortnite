@@ -24,6 +24,7 @@ export interface DeliveryCredentials {
   password: string;
   email?: string;
   emailPassword?: string;
+  emailProvider?: import('../email-provider').EmailProvider;
   notes?: string;
 }
 

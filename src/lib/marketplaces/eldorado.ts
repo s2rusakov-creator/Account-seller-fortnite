@@ -1,3 +1,4 @@
+import { emailProviderUrl } from '@/lib/email-provider';
 import { envOr } from '@/lib/env';
 import {
   redact,
@@ -255,27 +256,6 @@ function statsError(input: ListingInput): string | undefined {
   }
 }
 
-/** Почтовый веб-интерфейс по домену — Eldorado показывает его покупателю рядом с паролем. */
-function emailProviderUrl(email: string): string {
-  const domain = email.split('@')[1]?.toLowerCase() ?? '';
-  const known: Record<string, string> = {
-    'gmail.com': 'https://mail.google.com',
-    'outlook.com': 'https://outlook.live.com',
-    'hotmail.com': 'https://outlook.live.com',
-    'live.com': 'https://outlook.live.com',
-    'yahoo.com': 'https://mail.yahoo.com',
-    'mail.ru': 'https://e.mail.ru',
-    'bk.ru': 'https://e.mail.ru',
-    'inbox.ru': 'https://e.mail.ru',
-    'list.ru': 'https://e.mail.ru',
-    'rambler.ru': 'https://mail.rambler.ru',
-    'yandex.ru': 'https://mail.yandex.ru',
-    'ya.ru': 'https://mail.yandex.ru',
-    'gmx.com': 'https://www.gmx.com',
-  };
-  return known[domain] ?? (domain ? `https://${domain}` : '');
-}
-
 /** Fortnite access and email-based verification are separate from Supercell ID.
  * The mailbox is the MFA access method, never a substitute for the Epic password.
  */
@@ -284,7 +264,7 @@ function deliveryDetails(input: ListingInput) {
   return {
     id: null,
     accountDetails: { accountLogin: login, accountPassword: password },
-    emailDetails: { emailProviderUrl: emailProviderUrl(email), emailLogin: email, emailPassword },
+    emailDetails: { emailProviderUrl: emailProviderUrl(email, input.credentials.emailProvider), emailLogin: email, emailPassword },
     mfaDetails: { mfaLogin: email, mfaPassword: emailPassword },
     additionalInfo: notes || 'Epic Games login. Email verification codes are available in the included mailbox.',
   };
