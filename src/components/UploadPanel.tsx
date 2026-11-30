@@ -5,7 +5,6 @@ import type { MailboxOption } from '@/app/api/mailboxes/route';
 import type { CollagePage } from '@/lib/collage';
 import { loadHistory, recordUploads, type UploadRecord } from '@/lib/history';
 import { counted } from '@/lib/plural';
-import { DEFAULT_BUYER_NOTE } from '@/lib/marketplaces/buyer-note';
 import type { ListingStats, UploadResult } from '@/lib/marketplaces/types';
 import { prepareMarketplaceImages } from '@/lib/publish-images';
 import { useEffect, useState } from 'react';
@@ -23,6 +22,8 @@ interface Props {
   stats: ListingStats;
   title: string;
   description: string;
+  buyerNote: string;
+  onBuyerNote: (value: string) => void;
   /** Rendered collage pages, published one at a time before the offer. */
   pages: CollagePage[];
   itemCount: number;
@@ -45,6 +46,8 @@ export function UploadPanel({
   stats,
   title,
   description,
+  buyerNote,
+  onBuyerNote,
   pages,
   itemCount,
   onUploaded,
@@ -76,8 +79,6 @@ export function UploadPanel({
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [email]);
-  const [notes, setNotes] = useState(DEFAULT_BUYER_NOTE);
-  useEffect(() => setNotes(DEFAULT_BUYER_NOTE), [accountId]);
   /** Адрес, подставленный из бота, — подпись под полями автовыдачи. */
   const [mailboxNote, setMailboxNote] = useState<string | null>(null);
   const [dealId, setDealId] = useState<string | null>(null);
@@ -179,7 +180,7 @@ export function UploadPanel({
             currency,
             marketplaces: ready,
             dryRun,
-            credentials: { login, password, email, emailPassword, emailProvider, notes },
+            credentials: { login, password, email, emailPassword, emailProvider, notes: buyerNote },
             imageUrls,
             eldoradoImages,
           }),
@@ -350,8 +351,8 @@ export function UploadPanel({
             aria-label="Примечание покупателю"
             placeholder="Примечание покупателю"
             rows={3}
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
+            value={buyerNote}
+            onChange={(event) => onBuyerNote(event.target.value)}
             style={{ flex: '1 1 100%', minWidth: 0, background: 'var(--surface)' }}
           />
         </div>

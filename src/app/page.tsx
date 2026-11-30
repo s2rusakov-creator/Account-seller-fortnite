@@ -14,6 +14,7 @@ import type { CollagePage } from '@/lib/collage';
 import { compareItems } from '@/lib/fortnite/rarity';
 import type { LockerResult } from '@/lib/fortnite/types';
 import { breakdown, buildDescription, buildTitle, headlineItems } from '@/lib/listing';
+import { DEFAULT_BUYER_NOTE } from '@/lib/marketplaces/buyer-note';
 import { clearLocker, loadLocker, saveLocker } from '@/lib/session-store';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -58,6 +59,7 @@ export default function Home() {
   const [pages, setPages] = useState<CollagePage[]>([]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [buyerNote, setBuyerNote] = useState(DEFAULT_BUYER_NOTE);
   const [manual, setManual] = useState(false);
   const [tab, setTab] = useState<Tab>('collage');
   const [uploaded, setUploaded] = useState(false);
@@ -67,6 +69,7 @@ export default function Home() {
 
   const onLocker = useCallback((result: LockerResult) => {
     setLocker(result);
+    setBuyerNote(DEFAULT_BUYER_NOTE);
     setFilter(EMPTY_FILTER);
     setLimit(FIRST_PAGE);
     setPages([]);
@@ -294,6 +297,8 @@ export default function Home() {
                   stats={listingStats}
                   title={title}
                   description={description}
+                  buyerNote={buyerNote}
+                  onBuyerNote={setBuyerNote}
                   pages={pages}
                   itemCount={sorted.length}
                   onUploaded={() => setUploaded(true)}
