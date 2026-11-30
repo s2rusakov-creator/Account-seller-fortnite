@@ -1,4 +1,5 @@
 import { envOr } from '@/lib/env';
+import { DEFAULT_BUYER_NOTE } from './buyer-note';
 import { redact, type ListingInput, type MarketplaceAdapter, type UploadResult } from './types';
 
 /**
@@ -109,7 +110,7 @@ export const gameboost: MarketplaceAdapter = {
       email_password: input.credentials.emailPassword,
 
       is_manual: false,
-      delivery_instructions: input.credentials.notes,
+      delivery_instructions: input.credentials.notes?.trim() || DEFAULT_BUYER_NOTE,
 
       // Links, not uploads — see lib/marketplaces/image-hosting.ts.
       image_urls: input.imageUrls,

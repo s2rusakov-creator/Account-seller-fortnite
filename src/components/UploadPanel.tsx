@@ -5,6 +5,7 @@ import type { MailboxOption } from '@/app/api/mailboxes/route';
 import type { CollagePage } from '@/lib/collage';
 import { loadHistory, recordUploads, type UploadRecord } from '@/lib/history';
 import { counted } from '@/lib/plural';
+import { DEFAULT_BUYER_NOTE } from '@/lib/marketplaces/buyer-note';
 import type { ListingStats, UploadResult } from '@/lib/marketplaces/types';
 import { prepareMarketplaceImages } from '@/lib/publish-images';
 import { useEffect, useState } from 'react';
@@ -75,7 +76,8 @@ export function UploadPanel({
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [email]);
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(DEFAULT_BUYER_NOTE);
+  useEffect(() => setNotes(DEFAULT_BUYER_NOTE), [accountId]);
   /** Адрес, подставленный из бота, — подпись под полями автовыдачи. */
   const [mailboxNote, setMailboxNote] = useState<string | null>(null);
   const [dealId, setDealId] = useState<string | null>(null);
@@ -344,9 +346,10 @@ export function UploadPanel({
               должны приходить на эту почту; доступ через отдельное приложение 2FA нужно настроить до продажи.
             </p>
           )}
-          <input
-            type="text"
+          <textarea
+            aria-label="Примечание покупателю"
             placeholder="Примечание покупателю"
+            rows={3}
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
             style={{ flex: '1 1 100%', minWidth: 0, background: 'var(--surface)' }}

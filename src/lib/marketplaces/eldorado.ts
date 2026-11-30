@@ -1,5 +1,6 @@
 import { emailProviderUrl } from '@/lib/email-provider';
 import { envOr } from '@/lib/env';
+import { DEFAULT_BUYER_NOTE } from './buyer-note';
 import {
   redact,
   type CollageImage,
@@ -266,7 +267,7 @@ function deliveryDetails(input: ListingInput) {
     accountDetails: { accountLogin: login, accountPassword: password },
     emailDetails: { emailProviderUrl: emailProviderUrl(email, input.credentials.emailProvider), emailLogin: email, emailPassword },
     mfaDetails: { mfaLogin: email, mfaPassword: emailPassword },
-    additionalInfo: notes || 'Epic Games login. Email verification codes are available in the included mailbox.',
+    additionalInfo: notes?.trim() || DEFAULT_BUYER_NOTE,
   };
 }
 
