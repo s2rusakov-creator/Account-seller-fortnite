@@ -5,6 +5,7 @@ import type { CollageImage, EldoradoImage, ListingInput, ListingStats, UploadRes
 import { MAX_TOTAL_IMAGE_BYTES, formatBytes, wireBytes } from '@/lib/upload-limits';
 import { notifyBot } from '@/lib/notify-bot';
 import { botEmailProvider } from '@/lib/bot-email-provider';
+import { mailboxDomain } from '@/lib/email-provider';
 import { verifyLinkedMailbox } from '@/lib/bot-mailbox';
 import { readJsonObject } from '@/lib/request-json';
 
@@ -40,6 +41,8 @@ interface UploadBody {
 
 type Checked = { error: string } | { input: ListingInput; ids: string[]; dryRun: boolean };
 
+const MAILBOX_ADDRESS_ERROR = 'Укажите полный адрес почты, например name@example.com.';
+
 function validate(body: UploadBody): Checked {
   const dryRun = body.dryRun === true;
 
@@ -73,11 +76,13 @@ function validate(body: UploadBody): Checked {
 
   const login = body.credentials?.login?.trim() ?? '';
   const password = body.credentials?.password ?? '';
+  const email = body.credentials?.email?.trim();
   // A real upload creates a sellable offer, so the buyer must actually receive
   // something; a dry run is only a payload preview and needs no credentials.
   if (!dryRun && (!login || !password)) {
     return { error: 'Для реальной загрузки нужны логин и пароль автовыдачи.' };
   }
+  if (!dryRun && email && !mailboxDomain(email)) return { error: MAILBOX_ADDRESS_ERROR };
 
   const images: CollageImage[] = [];
   let totalBytes = 0;
@@ -126,7 +131,7 @@ function validate(body: UploadBody): Checked {
       credentials: {
         login,
         password,
-        email: body.credentials?.email?.trim() || undefined,
+        email: email || undefined,
         emailPassword: body.credentials?.emailPassword || undefined,
         emailProvider: body.credentials?.emailProvider === 'firstmail' ? 'firstmail' : 'auto',
         notes: body.credentials?.notes?.trim() || undefined,
@@ -151,18 +156,24 @@ export async function POST(request: Request) {
 
   const checked = validate(body);
   if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: 400 });
-  if (body.dealId) {
-    try {
-      const box = await verifyLinkedMailbox(request, body.dealId, 'fn', checked.input.credentials);
-      checked.input.credentials.emailProvider = box.provider === 'firstmail' ? 'firstmail' : 'auto';
-    }
-    catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 409 }); }
+  let mailboxWarning: string | undefined;
+  const { credentials } = checked.input;
+  if (checked.dryRun && credentials.email && !mailboxDomain(credentials.email)) {
+    mailboxWarning = MAILBOX_ADDRESS_ERROR;
+    credentials.email = undefined;
+    credentials.emailPassword = undefined;
   }
-
-  if (!body.dealId) {
-    try {
-      checked.input.credentials.emailProvider = await botEmailProvider(request, checked.input.credentials.email) ?? checked.input.credentials.emailProvider;
-    } catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 503 }); }
+  try {
+    if (body.dealId) {
+      const box = await verifyLinkedMailbox(request, body.dealId, 'fn', checked.input.credentials);
+      credentials.emailProvider = box.provider === 'firstmail' ? 'firstmail' : 'auto';
+    } else {
+      credentials.emailProvider = await botEmailProvider(request, credentials.email) ?? credentials.emailProvider;
+    }
+  } catch (error) {
+    const message = (error as Error).message;
+    if (!checked.dryRun) return NextResponse.json({ error: message }, { status: body.dealId ? 409 : 503 });
+    mailboxWarning ??= message;
   }
 
   const results: UploadResult[] = await Promise.all(
@@ -213,5 +224,5 @@ export async function POST(request: Request) {
   const imageHosting = checked.dryRun && body.checkImageHosting === true && checked.ids.includes('gameboost')
     ? await checkImageHosting()
     : undefined;
-  return NextResponse.json({ dryRun: checked.dryRun, results, imageHosting });
+  return NextResponse.json({ dryRun: checked.dryRun, results, imageHosting, mailboxWarning });
 }

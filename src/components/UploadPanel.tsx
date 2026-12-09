@@ -1,6 +1,6 @@
 'use client';
 
-import { emailProviderUrl, type EmailProvider } from '@/lib/email-provider';
+import { emailProviderUrl, mailboxDomain, type EmailProvider } from '@/lib/email-provider';
 import type { MailboxOption } from '@/app/api/mailboxes/route';
 import type { CollagePage } from '@/lib/collage';
 import { loadHistory, recordUploads, type UploadRecord } from '@/lib/history';
@@ -69,7 +69,7 @@ export function UploadPanel({
   const emailProvider = providerMailbox?.email === email.trim().toLowerCase() ? providerMailbox.provider : 'auto';
   useEffect(() => {
     const address = email.trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+$/.test(address)) return;
+    if (!mailboxDomain(address)) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void fetch('/api/email-provider', {
@@ -93,6 +93,8 @@ export function UploadPanel({
   const [share, setShare] = useState(0);
   const [results, setResults] = useState<UploadResult[]>([]);
   const [imageHosting, setImageHosting] = useState<ImageHostingCheck>();
+  const [checkingImages, setCheckingImages] = useState(false);
+  const [mailboxWarning, setMailboxWarning] = useState<string>();
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -147,11 +149,26 @@ export function UploadPanel({
       .catch(() => setMarkets([]));
   }, []);
 
+  async function checkImages() {
+    setCheckingImages(true);
+    setImageHosting(undefined);
+    try {
+      const response = await fetch('/api/marketplaces?check=image-hosting');
+      if (!response.ok) throw new Error();
+      setImageHosting(await response.json() as ImageHostingCheck);
+    } catch {
+      setImageHosting({ ok: false, error: 'Не удалось проверить хранилище GameBoost. Обновите мини-приложение и повторите попытку.' });
+    } finally {
+      setCheckingImages(false);
+    }
+  }
+
   async function submit(dryRun: boolean) {
-    if (dealId && !dealReady) { setError('Дождитесь загрузки почты выбранной сделки или откройте карточку в боте заново.'); return; }
+    if (!dryRun && dealId && !dealReady) { setError('Дождитесь загрузки почты выбранной сделки или откройте карточку в боте заново.'); return; }
     setError(null);
     setResults([]);
     setImageHosting(undefined);
+    setMailboxWarning(undefined);
     setShare(0);
     setBusy(dryRun ? 'Собираем payload…' : 'Готовим картинки…');
 
@@ -192,15 +209,18 @@ export function UploadPanel({
           }),
         });
 
-        const body = (await response.json()) as {
+        const body = (await response.json().catch(() => null)) as {
           results?: UploadResult[];
           imageHosting?: ImageHostingCheck;
+          mailboxWarning?: string;
           error?: string;
-        };
+        } | null;
+        if (!body) throw new Error('Сервис публикации вернул неожиданный ответ (HTTP ' + response.status + ').');
         if (!response.ok) throw new Error(body.error ?? 'Загрузка не удалась');
 
         published = body.results ?? [];
         setImageHosting(body.imageHosting);
+        setMailboxWarning(body.mailboxWarning);
       }
       const list = [...published, ...failures];
       setShare(1);
@@ -225,7 +245,9 @@ export function UploadPanel({
   }
 
   const canDryRun = selected.length > 0 && Number(price) > 0 && title.trim().length > 0;
-  const canUpload = canDryRun && login.trim().length > 0 && password.length > 0 && pages.length > 0 && !collageBusy;
+  const invalidMailbox = Boolean(email.trim() && !mailboxDomain(email));
+  const canUpload = canDryRun && login.trim().length > 0 && password.length > 0 && pages.length > 0 &&
+    !collageBusy && !invalidMailbox;
   const uploading = busy !== null;
 
   return (
@@ -252,6 +274,18 @@ export function UploadPanel({
         ))}
         {!markets.length && <span className="note">Площадки не отвечают.</span>}
       </div>
+      {selected.includes('gameboost') && (
+        <div style={{ marginBottom: 12 }}>
+          <button className="btn secondary small" onClick={checkImages} disabled={checkingImages || uploading}>
+            {checkingImages ? 'Проверяем хранилище…' : 'Проверить хранилище GameBoost'}
+          </button>
+          {imageHosting && (
+            <p className={imageHosting.ok ? 'note' : 'error'} role="status" style={{ margin: '8px 0 0' }}>
+              {imageHosting.ok ? 'GameBoost: доступ к Vercel Blob подтверждён.' : imageHosting.error}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="row">
         <input
@@ -334,6 +368,7 @@ export function UploadPanel({
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             autoComplete="off"
+            aria-invalid={invalidMailbox}
             style={{ flex: '1 1 45%', minWidth: 0, background: 'var(--surface)' }}
           />
           <input
@@ -344,7 +379,12 @@ export function UploadPanel({
             autoComplete="off"
             style={{ flex: '1 1 45%', minWidth: 0, background: 'var(--surface)' }}
           />
-          {email && <p className="muted" style={{ flex: '1 1 100%', margin: 0, fontSize: 12.5 }}>
+          {invalidMailbox && (
+            <p className="error" style={{ flex: '1 1 100%', margin: 0 }}>
+              Укажите полный адрес почты, например name@example.com.
+            </p>
+          )}
+          {email && !invalidMailbox && <p className="muted" style={{ flex: '1 1 100%', margin: 0, fontSize: 12.5 }}>
             Provider URL: <a href={emailProviderUrl(email, emailProvider)} target="_blank" rel="noreferrer">{emailProviderUrl(email, emailProvider)}</a>
           </p>}
           {mailboxNote && (
@@ -379,7 +419,7 @@ export function UploadPanel({
             <button
               className="btn secondary small"
               onClick={() => submit(true)}
-              disabled={!canDryRun || uploading}
+              disabled={!canDryRun || uploading || checkingImages}
               style={{ whiteSpace: 'nowrap' }}
             >
               Проверить
@@ -399,7 +439,7 @@ export function UploadPanel({
             <button
               className="btn"
               onClick={() => submit(false)}
-              disabled={!canUpload || uploading || Boolean(dealId && !dealReady)}
+              disabled={!canUpload || uploading || checkingImages || Boolean(dealId && !dealReady)}
               data-busy={uploading ? true : undefined}
               style={{ whiteSpace: 'nowrap' }}
             >
@@ -426,11 +466,7 @@ export function UploadPanel({
       )}
 
       {error && <p className="error" style={{ marginTop: 12 }}>{error}</p>}
-      {imageHosting && (
-        <p className={imageHosting.ok ? 'note' : 'error'} role="status" style={{ marginTop: 12 }}>
-          {imageHosting.ok ? 'GameBoost: доступ к Vercel Blob подтверждён.' : imageHosting.error}
-        </p>
-      )}
+      {mailboxWarning && <p className="note" role="status">Автовыдача в пробном прогоне не подтверждена. {mailboxWarning}</p>}
 
       {results.map((result) => (
         <div
