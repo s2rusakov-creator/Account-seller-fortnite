@@ -31,37 +31,42 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
   const [code, setCode] = useState<DeviceCode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
-  const cancelled = useRef(false);
+  const activeLogin = useRef<AbortController | null>(null);
 
   useEffect(
     () => () => {
-      cancelled.current = true;
+      activeLogin.current?.abort();
     },
     [],
   );
 
   const cancel = useCallback(() => {
-    cancelled.current = true;
+    activeLogin.current?.abort();
     setPhase('idle');
     setCode(null);
   }, []);
 
   const start = useCallback(async () => {
-    cancelled.current = false;
+    activeLogin.current?.abort();
+    const attempt = new AbortController();
+    activeLogin.current = attempt;
+    const { signal } = attempt;
     setError(null);
     setPhase('starting');
     setCode(null);
 
     let issued: DeviceCode;
     try {
-      const response = await fetch('/api/epic/device', { method: 'POST' });
+      const response = await fetch('/api/epic/device', { method: 'POST', signal });
       issued = await readEpicResponse<DeviceCode>(response, 'Epic не выдал код');
     } catch (problem) {
+      if (signal.aborted) return;
       setError(problem instanceof Error ? problem.message : 'Не удалось начать вход');
       setPhase('idle');
       return;
     }
 
+    if (signal.aborted) return;
     setCode(issued);
     setSecondsLeft(issued.expiresIn);
     setPhase('waiting');
@@ -77,25 +82,27 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
     // The countdown ticks every second so the bar moves visibly; polling stays
     // on Epic's own interval.
     const ticker = setInterval(() => {
-      setSecondsLeft(Math.max(0, Math.round((deadline - Date.now()) / 1000)));
+      if (!signal.aborted) setSecondsLeft(Math.max(0, Math.round((deadline - Date.now()) / 1000)));
     }, 1000);
 
     try {
-      while (!cancelled.current && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, wait));
-        if (cancelled.current) return;
+      while (!signal.aborted && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(wait, deadline - Date.now())));
+        if (signal.aborted || Date.now() >= deadline) break;
 
         try {
           const response = await fetch('/api/epic/poll', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ deviceCode: issued.deviceCode, client: issued.client }),
+            signal,
           });
           const body = await readEpicResponse<{
             status?: string;
             locker?: LockerResult;
           }>(response, 'Ошибка Epic');
 
+          if (signal.aborted) return;
           if (body.status === 'pending') {
             // The seller is still signing in.
             continue;
@@ -115,13 +122,14 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
             return;
           }
         } catch (problem) {
+          if (signal.aborted) return;
           setError(problem instanceof Error ? problem.message : 'Ошибка связи с Epic');
           setPhase('idle');
           return;
         }
       }
 
-      if (!cancelled.current) {
+      if (!signal.aborted) {
         setError('Код истёк. Запросите новый.');
         setPhase('idle');
       }
@@ -153,14 +161,7 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
           <span>Ждём подтверждения от Epic — опрос каждые {Math.max(5, code.interval)} секунд</span>
         </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(0,320px) minmax(0,1fr)',
-            gap: 26,
-            alignItems: 'start',
-          }}
-        >
+        <div className="device-login">
           <div>
             <div className="code-box">
               {code.userCode.split('').map((character, index) => (

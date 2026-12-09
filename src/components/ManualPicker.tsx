@@ -36,39 +36,47 @@ export function ManualPicker({ onLocker, onCancel }: Props) {
   const [search, setSearch] = useState('');
   const [items, setItems] = useState<Cosmetic[]>([]);
   const [truncated, setTruncated] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [picked, setPicked] = useState<Map<string, Cosmetic>>(new Map());
   const [name, setName] = useState('');
 
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
     setLoading(true);
+    setLoadError(false);
+    setItems([]);
+    setTruncated(false);
     const params = new URLSearchParams({ types: type });
     if (search.trim()) params.set('search', search.trim());
 
     // Debounced: a search box that fires a request per keystroke walks the
     // whole catalogue on the server each time.
     const timer = setTimeout(() => {
-      fetch(`/api/catalog?${params}`)
-        .then((response) => response.json() as Promise<{ items?: Cosmetic[]; truncated?: boolean }>)
+      fetch(`/api/catalog?${params}`, { signal: request.signal })
+        .then((response) => {
+          if (!response.ok) throw new Error('Не удалось загрузить каталог');
+          return response.json() as Promise<{ items: Cosmetic[]; truncated?: boolean }>;
+        })
         .then((body) => {
-          if (cancelled) return;
-          setItems((body.items ?? []).sort(compareItems));
+          if (request.signal.aborted) return;
+          setItems(body.items.sort(compareItems));
           setTruncated(body.truncated === true);
         })
         .catch(() => {
-          if (!cancelled) setItems([]);
+          if (!request.signal.aborted) setLoadError(true);
         })
         .finally(() => {
-          if (!cancelled) setLoading(false);
+          if (!request.signal.aborted) setLoading(false);
         });
     }, 250);
 
     return () => {
-      cancelled = true;
+      request.abort();
       clearTimeout(timer);
     };
-  }, [type, search]);
+  }, [type, search, retry]);
 
   const toggle = useCallback((item: Cosmetic) => {
     setPicked((current) => {
@@ -169,6 +177,15 @@ export function ManualPicker({ onLocker, onCancel }: Props) {
       )}
 
       {loading && <p className="note">Загружаем каталог…</p>}
+      {loadError && (
+        <div className="row">
+          <p className="error" role="alert">Не удалось загрузить каталог.</p>
+          <button className="btn secondary small" onClick={() => setRetry((count) => count + 1)}>
+            Повторить
+          </button>
+        </div>
+      )}
+      {!loading && !loadError && items.length === 0 && <p className="note">Предметы не найдены.</p>}
       {truncated && (
         <p className="note">
           Показана часть каталога — уточните поиск, чтобы увидеть остальное.

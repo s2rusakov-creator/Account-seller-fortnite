@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { issueSession, sessionCookie } from '@/lib/auth/session';
 import { verifyInitData } from '@/lib/auth/telegram';
+import { readJsonObject } from '@/lib/request-json';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,10 +12,8 @@ export const dynamic = 'force-dynamic';
  * запросами — ни один роут о Telegram не знает.
  */
 export async function POST(request: Request) {
-  let body: { initData?: string };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
+  const body = await readJsonObject<{ initData?: unknown }>(request);
+  if (!body || (body.initData !== undefined && typeof body.initData !== 'string')) {
     return NextResponse.json({ error: 'Некорректный запрос' }, { status: 400 });
   }
 

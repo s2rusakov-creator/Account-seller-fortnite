@@ -6,6 +6,7 @@ import { MAX_TOTAL_IMAGE_BYTES, formatBytes, wireBytes } from '@/lib/upload-limi
 import { notifyBot } from '@/lib/notify-bot';
 import { botEmailProvider } from '@/lib/bot-email-provider';
 import { verifyLinkedMailbox } from '@/lib/bot-mailbox';
+import { readJsonObject } from '@/lib/request-json';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -142,11 +143,9 @@ function validate(body: UploadBody): Checked {
  * other, and a dry run returns the exact payload without contacting anyone.
  */
 export async function POST(request: Request) {
-  let body: UploadBody;
-  try {
-    body = (await request.json()) as UploadBody;
-  } catch {
-    return NextResponse.json({ error: 'Тело запроса должно быть JSON.' }, { status: 400 });
+  const body = await readJsonObject<UploadBody>(request);
+  if (!body) {
+    return NextResponse.json({ error: 'Тело запроса должно быть JSON-объектом.' }, { status: 400 });
   }
 
   const checked = validate(body);

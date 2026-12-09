@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/marketplaces';
+import { readJsonObject } from '@/lib/request-json';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,26 +15,31 @@ export const dynamic = 'force-dynamic';
  * снятие на другой.
  */
 export async function POST(request: Request) {
-  let body: { offers?: { marketplace?: string; offerId?: string }[] };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return NextResponse.json({ error: 'Тело запроса должно быть JSON.' }, { status: 400 });
+  const body = await readJsonObject<{ offers?: unknown[] }>(request);
+  if (!body) {
+    return NextResponse.json({ error: 'Тело запроса должно быть JSON-объектом.' }, { status: 400 });
   }
 
-  const offers = (body.offers ?? []).filter((offer) => offer.marketplace && offer.offerId);
+  const offers = (Array.isArray(body.offers) ? body.offers : []).filter((value): value is {
+    marketplace: string;
+    offerId: string;
+  } => {
+    const offer = value as { marketplace?: unknown; offerId?: unknown } | null;
+    return typeof offer?.marketplace === 'string' && !!offer.marketplace &&
+      typeof offer.offerId === 'string' && !!offer.offerId;
+  });
   if (offers.length === 0) return NextResponse.json({ error: 'Нечего снимать.' }, { status: 400 });
 
   const results = await Promise.all(
     offers.map(async (offer) => {
-      const adapter = getAdapter(offer.marketplace!);
-      if (!adapter) return { marketplace: offer.marketplace!, ok: false, error: 'Неизвестная площадка' };
+      const adapter = getAdapter(offer.marketplace);
+      if (!adapter) return { marketplace: offer.marketplace, ok: false, error: 'Неизвестная площадка' };
       if (!adapter.remove) {
         return { marketplace: adapter.label, ok: false, error: 'Площадка не умеет снимать объявления через API' };
       }
 
       try {
-        await adapter.remove(offer.offerId!);
+        await adapter.remove(offer.offerId);
         return { marketplace: adapter.label, ok: true };
       } catch (error) {
         return {

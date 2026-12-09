@@ -1,5 +1,6 @@
 import { killSession, pollDeviceAuth } from '@/lib/epic/client';
 import { readLocker } from '@/lib/epic/locker';
+import { readJsonObject } from '@/lib/request-json';
 import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
@@ -15,14 +16,13 @@ export const maxDuration = 60;
  * rather than in a separate call the client would have to hold a token for.
  */
 export async function POST(request: Request) {
-  let body: { deviceCode?: string; client?: string };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
+  const body = await readJsonObject<{ deviceCode?: unknown; client?: unknown }>(request);
+  if (!body) {
     return NextResponse.json({ error: 'Некорректный запрос' }, { status: 400 });
   }
 
-  if (!body.deviceCode || !body.client) {
+  if (typeof body.deviceCode !== 'string' || !body.deviceCode ||
+      typeof body.client !== 'string' || !body.client) {
     return NextResponse.json({ error: 'Нет кода устройства' }, { status: 400 });
   }
 

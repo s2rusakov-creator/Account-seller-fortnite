@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { hostCollageImages, imageHostingConfigured } from '@/lib/marketplaces/image-hosting';
 import { MAX_TOTAL_IMAGE_BYTES, formatBytes, wireBytes } from '@/lib/upload-limits';
 import { uploadEldoradoCollageImage } from '@/lib/marketplaces/eldorado';
+import { readJsonObject } from '@/lib/request-json';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -29,18 +30,17 @@ interface Body {
 }
 
 export async function POST(request: Request) {
-  let body: Body;
-  try {
-    body = (await request.json()) as Body;
-  } catch {
-    return NextResponse.json({ error: 'Тело запроса должно быть JSON.' }, { status: 400 });
+  const body = await readJsonObject<Body>(request);
+  if (!body) {
+    return NextResponse.json({ error: 'Тело запроса должно быть JSON-объектом.' }, { status: 400 });
   }
 
   const { accountId, filename, contentType, base64 } = body;
   if (body.marketplace !== undefined && body.marketplace !== 'eldorado' && body.marketplace !== 'gameboost') {
     return NextResponse.json({ error: 'Неизвестная площадка для картинки.' }, { status: 400 });
   }
-  if (!accountId || !filename || !contentType || !base64) {
+  if (typeof accountId !== 'string' || !accountId || typeof filename !== 'string' || !filename ||
+      typeof contentType !== 'string' || !contentType || typeof base64 !== 'string' || !base64) {
     return NextResponse.json(
       { error: 'Нужны accountId, filename, contentType и base64.' },
       { status: 400 },

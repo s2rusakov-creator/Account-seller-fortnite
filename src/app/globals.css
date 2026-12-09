@@ -367,6 +367,24 @@ textarea {
   margin-left: 4px;
 }
 
+.device-login {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+
+.device-login a {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .device-login {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
 .code-box {
   display: flex;
   gap: 6px;
@@ -379,7 +397,7 @@ textarea {
 }
 
 .code-box b {
-  font: 700 32px/1 ui-monospace, Consolas, monospace;
+  font: 700 clamp(20px, 6vw, 32px)/1 ui-monospace, Consolas, monospace;
   color: var(--text);
   animation: digitBreath 2.6s ease-in-out infinite;
 }

@@ -62,6 +62,7 @@ export default function Home() {
   const [buyerNote, setBuyerNote] = useState(DEFAULT_BUYER_NOTE);
   const [manual, setManual] = useState(false);
   const [tab, setTab] = useState<Tab>('collage');
+  const [offerOpened, setOfferOpened] = useState(false);
   const [uploaded, setUploaded] = useState(false);
   /** True for one second after a locker lands — drives the cascade and count-up. */
   const [arriving, setArriving] = useState(false);
@@ -75,6 +76,7 @@ export default function Home() {
     setPages([]);
     setManual(false);
     setTab('collage');
+    setOfferOpened(false);
     setUploaded(false);
     setArriving(true);
     saveLocker(result);
@@ -140,6 +142,11 @@ export default function Home() {
     clearLocker();
   }
 
+  function openTab(next: Tab) {
+    if (next === 'offer') setOfferOpened(true);
+    setTab(next);
+  }
+
   const tabs: { id: Tab; label: string; hint: string }[] = [
     { id: 'collage', label: 'Коллаж', hint: pages.length ? `${pages.length} стр.` : 'не собран' },
     { id: 'listing', label: 'Текст', hint: 'готов' },
@@ -150,8 +157,8 @@ export default function Home() {
   const steps: { n: string; label: string; done: boolean; go: () => void }[] = [
     { n: '1', label: 'Аккаунт', done: true, go: () => window.scrollTo({ top: 0, behavior: 'smooth' }) },
     { n: '2', label: 'Предметы', done: true, go: () => window.scrollTo({ top: 0, behavior: 'smooth' }) },
-    { n: '3', label: 'Коллаж', done: pages.length > 0, go: () => setTab('collage') },
-    { n: '4', label: 'Оффер', done: uploaded, go: () => setTab('offer') },
+    { n: '3', label: 'Коллаж', done: pages.length > 0, go: () => openTab('collage') },
+    { n: '4', label: 'Оффер', done: uploaded, go: () => openTab('offer') },
   ];
 
   return (
@@ -263,7 +270,7 @@ export default function Home() {
                   <button
                     key={entry.id}
                     data-active={tab === entry.id}
-                    onClick={() => setTab(entry.id)}
+                    onClick={() => openTab(entry.id)}
                   >
                     <span>{entry.label}</span>
                     <span className="hint">{entry.hint}</span>
@@ -290,19 +297,21 @@ export default function Home() {
                   onDescription={setDescription}
                 />
               )}
-              {tab === 'offer' && (
-                <UploadPanel
-                  accountId={locker.accountId}
-                  displayName={locker.displayName}
-                  stats={listingStats}
-                  title={title}
-                  description={description}
-                  buyerNote={buyerNote}
-                  onBuyerNote={setBuyerNote}
-                  pages={pages}
-                  itemCount={sorted.length}
-                  onUploaded={() => setUploaded(true)}
-                />
+              {offerOpened && (
+                <div hidden={tab !== 'offer'}>
+                  <UploadPanel
+                    accountId={locker.accountId}
+                    displayName={locker.displayName}
+                    stats={listingStats}
+                    title={title}
+                    description={description}
+                    buyerNote={buyerNote}
+                    onBuyerNote={setBuyerNote}
+                    pages={pages}
+                    itemCount={sorted.length}
+                    onUploaded={() => setUploaded(true)}
+                  />
+                </div>
               )}
               {tab === 'screenshot' && <ScreenshotRedactor />}
             </aside>
@@ -329,7 +338,7 @@ export default function Home() {
                     ? `Коллаж готов: ${pages.length} стр.`
                     : 'Осталось: собрать коллаж'}
                 </span>
-                <button className="btn" onClick={() => setTab('offer')}>
+                <button className="btn" onClick={() => openTab('offer')}>
                   К офферу
                 </button>
               </div>
