@@ -6,7 +6,7 @@ import type {
   OwnedItem,
   PastSeason,
 } from '@/lib/fortnite/types';
-import { killSession, type Session } from './client';
+import { EPIC_USER_AGENT, killSession, type Session } from './client';
 import { starterLocker } from './starter';
 
 /**
@@ -83,6 +83,7 @@ async function queryProfile(session: Session, profileId: string): Promise<Profil
         headers: {
           authorization: `bearer ${session.accessToken}`,
           'content-type': 'application/json',
+          'user-agent': EPIC_USER_AGENT,
         },
         // The endpoint insists on a JSON body even though it reads nothing
         // from it; an empty body answers 400.
@@ -273,7 +274,11 @@ const ACCOUNT_API = 'https://account-public-service-prod.ol.epicgames.com/accoun
  * account can only be linked to one Epic account at a time.
  */
 async function readAccountInfo(session: Session): Promise<AccountInfo> {
-  const headers = { authorization: `bearer ${session.accessToken}`, accept: 'application/json' };
+  const headers = {
+    authorization: `bearer ${session.accessToken}`,
+    accept: 'application/json',
+    'user-agent': EPIC_USER_AGENT,
+  };
 
   const [profile, externals] = await Promise.all([
     fetch(`${ACCOUNT_API}/${session.accountId}`, { headers, cache: 'no-store' }).then((response) =>

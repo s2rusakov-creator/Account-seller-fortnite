@@ -56,6 +56,8 @@ export const CLIENTS: EpicClient[] = [
 
 const ACCOUNT = 'https://account-public-service-prod.ol.epicgames.com/account/api';
 const TIMEOUT_MS = 20_000;
+// Epic's OAuth endpoint accepts our application identifier in place of Node's default User-Agent.
+export const EPIC_USER_AGENT = 'FortniteAccountLister/0.1';
 
 export class EpicError extends Error {
   constructor(
@@ -82,18 +84,27 @@ async function post(url: string, auth: string, body: Record<string, string>): Pr
         authorization: auth,
         'content-type': 'application/x-www-form-urlencoded',
         accept: 'application/json',
+        'user-agent': EPIC_USER_AGENT,
       },
       body: new URLSearchParams(body).toString(),
       signal: controller.signal,
       cache: 'no-store',
     });
-    const text = await response.text();
-    const parsed: unknown = text ? JSON.parse(text) : {};
+    let parsed: unknown;
+    try {
+      parsed = await response.json();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      const message = response.status === 403
+        ? 'Epic отклонил запрос на вход (HTTP 403). Попробуйте позже или отметьте предметы вручную.'
+        : `Сервис входа Epic вернул неожиданный ответ (HTTP ${response.status}). Попробуйте позже.`;
+      throw new EpicError(message, 'invalid_response', response.status);
+    }
     if (!response.ok) {
-      const error = parsed as { errorCode?: string; errorMessage?: string };
+      const error = parsed as { errorCode?: string; errorMessage?: string } | null;
       throw new EpicError(
-        error.errorMessage ?? `Epic ответил ${response.status}`,
-        error.errorCode ?? 'unknown',
+        error?.errorMessage ?? `Epic ответил ${response.status}`,
+        error?.errorCode ?? 'unknown',
         response.status,
       );
     }
@@ -240,7 +251,7 @@ export async function killSession(accessToken: string): Promise<void> {
   try {
     await fetch(`${ACCOUNT}/oauth/sessions/kill/${accessToken}`, {
       method: 'DELETE',
-      headers: { authorization: `bearer ${accessToken}` },
+      headers: { authorization: `bearer ${accessToken}`, 'user-agent': EPIC_USER_AGENT },
       cache: 'no-store',
     });
   } catch {

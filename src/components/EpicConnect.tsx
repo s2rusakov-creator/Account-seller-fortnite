@@ -15,6 +15,17 @@ interface DeviceCode {
 
 type Phase = 'idle' | 'starting' | 'waiting' | 'reading';
 
+async function readEpicResponse<T>(response: Response, fallback: string): Promise<T> {
+  const body: (T & { error?: string }) | null = await response.json().catch(() => null);
+  if (!body) {
+    throw new Error(
+      `Мини-приложение получило неожиданный ответ (HTTP ${response.status}). Попробуйте ещё раз.`,
+    );
+  }
+  if (!response.ok) throw new Error(body.error ?? fallback);
+  return body;
+}
+
 export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => void }) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [code, setCode] = useState<DeviceCode | null>(null);
@@ -44,9 +55,7 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
     let issued: DeviceCode;
     try {
       const response = await fetch('/api/epic/device', { method: 'POST' });
-      const body = (await response.json()) as DeviceCode & { error?: string };
-      if (!response.ok) throw new Error(body.error ?? 'Epic не выдал код');
-      issued = body;
+      issued = await readEpicResponse<DeviceCode>(response, 'Epic не выдал код');
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Не удалось начать вход');
       setPhase('idle');
@@ -82,13 +91,11 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ deviceCode: issued.deviceCode, client: issued.client }),
           });
-          const body = (await response.json()) as {
+          const body = await readEpicResponse<{
             status?: string;
             locker?: LockerResult;
-            error?: string;
-          };
+          }>(response, 'Ошибка Epic');
 
-          if (!response.ok) throw new Error(body.error ?? 'Ошибка Epic');
           if (body.status === 'pending') {
             // The seller is still signing in.
             continue;
