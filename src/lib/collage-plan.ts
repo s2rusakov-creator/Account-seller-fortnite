@@ -1,4 +1,5 @@
-import { compareItems, rarityStyle, typeLabel } from '@/lib/fortnite/rarity';
+import { englishRarityLabel, englishTypeLabel } from '@/lib/fortnite/english';
+import { compareItems, compareTypes } from '@/lib/fortnite/rarity';
 import type { OwnedItem } from '@/lib/fortnite/types';
 
 /**
@@ -15,6 +16,7 @@ import type { OwnedItem } from '@/lib/fortnite/types';
 export type GroupMode = 'single' | 'type' | 'rarity';
 
 export interface CollageGroup {
+  key: string;
   /** Printed on the collage header and used to name the file. */
   label: string;
   items: OwnedItem[];
@@ -31,8 +33,9 @@ export function planCollages(
   mode: GroupMode,
   filterLabel: string,
 ): CollageGroup[] {
-  if (mode === 'single' || items.length === 0) {
-    return [{ label: filterLabel, items }];
+  if (!items.length) return [];
+  if (mode === 'single') {
+    return [{ key: 'all', label: filterLabel, items }];
   }
 
   const buckets = new Map<string, OwnedItem[]>();
@@ -44,13 +47,13 @@ export function planCollages(
   }
 
   const groups: CollageGroup[] = [...buckets.entries()].map(([key, bucket]) => ({
-    label: mode === 'type' ? typeLabel(key) : rarityStyle(key).label,
+    key,
+    label: mode === 'type' ? englishTypeLabel(key) : englishRarityLabel(key),
     // Each group is sorted on its own: a page of emotes ordered by the whole
     // locker's ranking would open on whatever emote happened to be rarest.
     items: [...bucket].sort(compareItems),
   }));
 
-  // Biggest first — the skins page is the one a buyer opens, and it should be
-  // the first picture on the listing.
+  if (mode === 'type') return groups.sort((a, b) => compareTypes(a.key, b.key));
   return groups.sort((a, b) => b.items.length - a.items.length);
 }

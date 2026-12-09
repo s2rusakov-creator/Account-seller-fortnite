@@ -292,7 +292,7 @@ export default function Home() {
                   locker={locker}
                   items={filtered}
                   allItems={sorted}
-                  filterLabel={label}
+                  filter={filter}
                   pages={pages}
                   onPages={setPages}
                   onBusyChange={setCollageBusy}

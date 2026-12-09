@@ -1,42 +1,7 @@
+import { englishRarityLabel, englishSeasonLabel, englishTypeLabel } from '@/lib/fortnite/english';
 import { notableName } from '@/lib/fortnite/notable';
-import { RARITIES, rarityStyle, typeLabel } from '@/lib/fortnite/rarity';
+import { rarityStyle, typeLabel } from '@/lib/fortnite/rarity';
 import type { LockerResult, OwnedItem } from '@/lib/fortnite/types';
-
-const LISTING_TYPE_LABELS: Record<string, string> = {
-  outfit: 'Skins',
-  backpack: 'Back Blings',
-  pickaxe: 'Pickaxes',
-  glider: 'Gliders',
-  emote: 'Emotes',
-  wrap: 'Wraps',
-  contrail: 'Contrails',
-  loadingscreen: 'Loading Screens',
-  music: 'Lobby Tracks',
-  spray: 'Sprays',
-  emoji: 'Emoticons',
-  banner: 'Banners',
-  pet: 'Pets',
-  petcarrier: 'Pet Carriers',
-  toy: 'Toys',
-  shoe: 'Kicks',
-  sidekick: 'Sidekicks',
-  aura: 'Auras',
-  bundle: 'Bundles',
-  jamtrack: 'Jam Tracks',
-  legotrack: 'LEGO Tracks',
-  buildinginstruction: 'LEGO Builds',
-  buildingprop: 'LEGO Decor',
-  unknown: 'Other Cosmetics',
-};
-
-const LISTING_RARITY_LABELS: Record<string, string> = {
-  mythic: 'Mythic',
-  legendary: 'Legendary',
-  epic: 'Epic',
-  rare: 'Rare',
-  uncommon: 'Uncommon',
-  common: 'Common',
-};
 
 export function headlineItems(items: OwnedItem[]): string[] {
   const found: string[] = [];
@@ -111,13 +76,13 @@ export function buildDescription(locker: LockerResult, items: OwnedItem[]): stri
 
   lines.push('Locker by type:');
   for (const { key, count } of byType.slice(0, 12)) {
-    lines.push(`  • ${LISTING_TYPE_LABELS[key] ?? key}: ${count}`);
+    lines.push(`  • ${englishTypeLabel(key)}: ${count}`);
   }
   lines.push('');
 
   lines.push('Locker by rarity:');
   for (const { key, count } of byRarity) {
-    const rarity = LISTING_RARITY_LABELS[key] ?? RARITIES[key]?.label ?? 'Other';
+    const rarity = englishRarityLabel(key);
     lines.push(`  • ${rarity}: ${count}`);
   }
   lines.push('');
@@ -163,7 +128,7 @@ export function buildDescription(locker: LockerResult, items: OwnedItem[]): stri
     .filter((item) => item.season)
     .sort((a, b) => (a.season ?? 0) - (b.season ?? 0))[0];
   if (oldest) {
-    const season = oldest.seasonName?.replace(/^Глава (.+), сезон (.+)$/, 'Chapter $1, Season $2');
+    const season = oldest.seasonName && englishSeasonLabel(oldest.seasonName);
     lines.push(`Earliest cosmetic: ${oldest.name}${season ? ` (${season})` : ''}.`);
     lines.push('');
   }

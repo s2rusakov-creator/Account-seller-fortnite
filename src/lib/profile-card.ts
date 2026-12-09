@@ -1,3 +1,4 @@
+import { englishAccountName } from '@/lib/fortnite/english';
 import { featuredUrl, iconUrl } from '@/lib/fortnite/images';
 import { renderRarityStyle } from '@/lib/fortnite/rarity';
 import type { LockerResult, OwnedItem } from '@/lib/fortnite/types';
@@ -118,30 +119,30 @@ export async function renderProfileCard(input: ProfileCardInput): Promise<Collag
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 64px system-ui, sans-serif';
-  ctx.fillText(hideName ? 'АККАУНТ FORTNITE' : locker.displayName.toUpperCase(), PAD, 92);
+  ctx.fillText(hideName ? 'FORTNITE ACCOUNT' : englishAccountName(locker.displayName, locker.manual).toUpperCase(), PAD, 92);
 
   ctx.fillStyle = accent;
   ctx.font = '600 30px system-ui, sans-serif';
   const outfits = items.filter((item) => item.type === 'outfit').length;
-  ctx.fillText(`${outfits} скинов · ${items.length} предметов`, PAD, 138);
+  ctx.fillText(`${outfits} ${outfits === 1 ? 'skin' : 'skins'} · ${items.length} ${items.length === 1 ? 'item' : 'items'}`, PAD, 138);
 
   // The numbers, one per row, largest label first.
   const rows: [string, string][] = [];
-  if (ogCount) rows.push([String(ogCount), 'предметов 1–4 сезонов']);
+  if (ogCount) rows.push([String(ogCount), 'Items from Seasons 1–4']);
   if (locker.stats.vbucks !== undefined) {
-    rows.push([locker.stats.vbucks.toLocaleString('ru-RU'), 'В-Баксов']);
+    rows.push([locker.stats.vbucks.toLocaleString('en-US'), 'V-Bucks']);
   }
   if (locker.stats.accountLevel !== undefined) {
-    rows.push([String(locker.stats.accountLevel), 'уровень аккаунта']);
+    rows.push([String(locker.stats.accountLevel), 'Account Level']);
   }
   if (locker.stats.pastSeasons.length) {
-    rows.push([String(locker.stats.pastSeasons.length), 'сезонов сыграно']);
+    rows.push([String(locker.stats.pastSeasons.length), 'Seasons Played']);
   }
   if (locker.stats.lifetimeWins !== undefined) {
-    rows.push([String(locker.stats.lifetimeWins), 'побед']);
+    rows.push([String(locker.stats.lifetimeWins), 'Wins']);
   }
   if (locker.account?.platforms.length) {
-    rows.push([String(locker.account.platforms.length), 'привязки платформ']);
+    rows.push([String(locker.account.platforms.length), 'Linked Platforms']);
   }
 
   let y = 190;

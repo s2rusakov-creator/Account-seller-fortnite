@@ -1,28 +1,31 @@
 'use client';
 
+import { applyFilter, filterLabel, type FilterState } from '@/components/Filters';
 import { ITEMS_PER_PAGE, pageCount, renderCollage, type CollagePage } from '@/lib/collage';
 import { GROUP_LABELS, planCollages, type GroupMode } from '@/lib/collage-plan';
 import { download, toCsv, toJson, toTextList } from '@/lib/export';
+import { englishAccountName } from '@/lib/fortnite/english';
+import { typeLabel } from '@/lib/fortnite/rarity';
 import { counted, plural } from '@/lib/plural';
 import { renderProfileCard } from '@/lib/profile-card';
 import type { LockerResult, OwnedItem } from '@/lib/fortnite/types';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 interface Props {
   locker: LockerResult;
-  /** Exactly what the filters currently select — collage and files must agree. */
   items: OwnedItem[];
   allItems: OwnedItem[];
-  filterLabel: string;
+  filter: FilterState;
   pages: CollagePage[];
   onPages: (pages: CollagePage[]) => void;
   onBusyChange: (busy: boolean) => void;
 }
 
-export function CollagePanel({ locker, items, allItems, filterLabel, pages, onPages, onBusyChange }: Props) {
+export function CollagePanel({ locker, items, allItems, filter, pages, onPages, onBusyChange }: Props) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [hideName, setHideName] = useState(true);
   const [mode, setMode] = useState<GroupMode>('single');
+  const [selectedTypes, setSelectedTypes] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(false);
 
@@ -31,8 +34,27 @@ export function CollagePanel({ locker, items, allItems, filterLabel, pages, onPa
     return () => { mounted.current = false; };
   }, []);
 
-  const groups = planCollages(items, mode, filterLabel);
+  const sourceItems = useMemo(
+    () => mode === 'type' && filter.type ? applyFilter(allItems, { ...filter, type: null }) : items,
+    [allItems, filter, items, mode],
+  );
+  const availableGroups = useMemo(
+    () => planCollages(sourceItems, mode, filterLabel(filter, 'en')),
+    [filter, mode, sourceItems],
+  );
+  const groups = mode === 'type' && selectedTypes
+    ? availableGroups.filter((group) => selectedTypes.includes(group.key))
+    : availableGroups;
+  const collageItems = mode === 'type' && selectedTypes
+    ? sourceItems.filter((item) => selectedTypes.includes(item.type))
+    : sourceItems;
   const totalPages = groups.reduce((sum, group) => sum + pageCount(group.items.length), 0);
+
+  function toggleType(type: string) {
+    setSelectedTypes((current) => current?.includes(type)
+      ? current.filter((entry) => entry !== type)
+      : [...(current ?? []), type]);
+  }
 
   async function render() {
     setError(null);
@@ -48,9 +70,8 @@ export function CollagePanel({ locker, items, allItems, filterLabel, pages, onPa
       const rendered: CollagePage[] = [...card];
       let done = 0;
       for (const group of groups) {
-        if (!group.items.length) continue;
         const groupPages = await renderCollage(group.items, {
-          displayName: locker.displayName,
+          displayName: englishAccountName(locker.displayName, locker.manual),
           filterLabel: group.label,
           hideName,
           onProgress: () => setProgress({ done: ++done, total: totalPages }),
@@ -104,14 +125,19 @@ export function CollagePanel({ locker, items, allItems, filterLabel, pages, onPa
   return (
     <div className="pane">
       <p className="note" style={{ margin: '0 0 12px' }}>
-        {counted(items.length, 'предмет', 'предмета', 'предметов')} —{' '}
+        {counted(collageItems.length, 'предмет', 'предмета', 'предметов')} —{' '}
         {counted(totalPages, 'страница', 'страницы', 'страниц')} по {ITEMS_PER_PAGE}{' '}
         {plural(ITEMS_PER_PAGE, 'плашке', 'плашки', 'плашек')}, 2560×1440
         {groups.length > 1 && `, ${counted(groups.length, 'набор', 'набора', 'наборов')}`}.
       </p>
 
       <div className="row" style={{ marginBottom: 12 }}>
-        <select value={mode} onChange={(event) => setMode(event.target.value as GroupMode)}>
+        <select
+          aria-label="Формат коллажа"
+          value={mode}
+          disabled={busy}
+          onChange={(event) => setMode(event.target.value as GroupMode)}
+        >
           {(Object.keys(GROUP_LABELS) as GroupMode[]).map((key) => (
             <option key={key} value={key}>
               {GROUP_LABELS[key]}
@@ -122,11 +148,43 @@ export function CollagePanel({ locker, items, allItems, filterLabel, pages, onPa
           <input
             type="checkbox"
             checked={hideName}
+            disabled={busy}
             onChange={(event) => setHideName(event.target.checked)}
           />
           скрыть ник
         </label>
       </div>
+
+      {mode === 'type' && availableGroups.length > 0 && (
+        <div className="chips" role="group" aria-label="Типы предметов для коллажа" style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={selectedTypes === null}
+            data-active={selectedTypes === null}
+            disabled={busy}
+            onClick={() => setSelectedTypes(null)}
+          >
+            Все типы
+          </button>
+          {availableGroups.map((group) => {
+            const selected = selectedTypes?.includes(group.key) ?? false;
+            return (
+              <button
+                type="button"
+                key={group.key}
+                className="chip"
+                aria-pressed={selected}
+                data-active={selected}
+                disabled={busy}
+                onClick={() => toggleType(group.key)}
+              >
+                {typeLabel(group.key)} <span className="count">{group.items.length}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="row">
         <button className="btn secondary" onClick={renderCard} disabled={busy || !allItems.length}>
@@ -135,7 +193,7 @@ export function CollagePanel({ locker, items, allItems, filterLabel, pages, onPa
         <button
           className="btn"
           onClick={render}
-          disabled={busy || !items.length}
+          disabled={busy || !collageItems.length}
           data-busy={busy ? true : undefined}
           style={{ flex: '1 1 150px' }}
         >
@@ -190,22 +248,22 @@ export function CollagePanel({ locker, items, allItems, filterLabel, pages, onPa
       <div className="row" style={{ marginTop: 12 }}>
         <button
           className="btn secondary small"
-          onClick={() => download('fortnite-locker.csv', toCsv(items))}
-          disabled={!items.length}
+          onClick={() => download('fortnite-locker.csv', toCsv(collageItems))}
+          disabled={!collageItems.length}
         >
           CSV
         </button>
         <button
           className="btn secondary small"
-          onClick={() => download('fortnite-locker.json', toJson(locker, items))}
-          disabled={!items.length}
+          onClick={() => download('fortnite-locker.json', toJson(locker, collageItems))}
+          disabled={!collageItems.length}
         >
           JSON
         </button>
         <button
           className="btn secondary small"
-          onClick={() => download('fortnite-locker.txt', toTextList(items))}
-          disabled={!items.length}
+          onClick={() => download('fortnite-locker.txt', toTextList(collageItems))}
+          disabled={!collageItems.length}
         >
           Список текстом
         </button>

@@ -1,6 +1,7 @@
+import { englishTypeLabel } from '@/lib/fortnite/english';
 import { iconUrl, proxied } from '@/lib/fortnite/images';
 import { notableName } from '@/lib/fortnite/notable';
-import { renderRarityStyle, typeLabel } from '@/lib/fortnite/rarity';
+import { renderRarityStyle } from '@/lib/fortnite/rarity';
 import type { OwnedItem } from '@/lib/fortnite/types';
 
 /**
@@ -169,7 +170,7 @@ function encode(canvas: HTMLCanvasElement): {
 
 export interface CollageMeta {
   displayName: string;
-  /** What the current filter selected, e.g. "Скины · Icon Series". */
+  /** What the current filter selected, e.g. "Skins · Icon Series". */
   filterLabel: string;
   /** Hides the account name on the picture — a listing screenshot is public. */
   hideName?: boolean;
@@ -201,11 +202,11 @@ export async function renderCollage(
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 46px system-ui, sans-serif';
-    ctx.fillText(meta.hideName ? 'Fortnite — раздевалка' : meta.displayName, PAD, 62);
+    ctx.fillText(meta.hideName ? 'Fortnite Locker' : meta.displayName, PAD, 62);
     ctx.fillStyle = '#4fc3ff';
     ctx.font = '600 26px system-ui, sans-serif';
     ctx.fillText(
-      `${items.length} предметов · ${meta.filterLabel} · страница ${page + 1} из ${total}`,
+      `${items.length} ${items.length === 1 ? 'item' : 'items'} · ${meta.filterLabel} · Page ${page + 1} of ${total}`,
       PAD,
       98,
     );
@@ -252,7 +253,7 @@ export async function renderCollage(
       ctx.font = '13px system-ui, sans-serif';
       ctx.fillStyle = notable ? '#ffd447' : style.accent;
       ctx.fillText(
-        fitText(ctx, item.unknown ? 'Новый предмет' : typeLabel(item.type), CELL_W - 24),
+        fitText(ctx, item.unknown ? 'New Item' : englishTypeLabel(item.type), CELL_W - 24),
         x + ART / 2,
         y + ART + 46,
       );

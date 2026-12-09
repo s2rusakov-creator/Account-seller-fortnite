@@ -1,5 +1,6 @@
 'use client';
 
+import { englishRarityLabel, englishSeasonLabel, englishTypeLabel } from '@/lib/fortnite/english';
 import { compareTypes, rarityStyle, typeLabel } from '@/lib/fortnite/rarity';
 import type { OwnedItem } from '@/lib/fortnite/types';
 import { useMemo } from 'react';
@@ -32,13 +33,15 @@ export function applyFilter(items: OwnedItem[], filter: FilterState): OwnedItem[
 }
 
 /** What the collage puts in its header and its filename. */
-export function filterLabel(filter: FilterState): string {
+export function filterLabel(filter: FilterState, language: 'ru' | 'en' = 'ru'): string {
+  const english = language === 'en';
   const parts: string[] = [];
-  if (filter.type) parts.push(typeLabel(filter.type));
-  if (filter.rarity) parts.push(rarityStyle(filter.rarity).label);
-  if (filter.season) parts.push(filter.season);
-  if (filter.search.trim()) parts.push(`поиск «${filter.search.trim()}»`);
-  return parts.length ? parts.join(' · ') : 'всё';
+  if (filter.type) parts.push(english ? englishTypeLabel(filter.type) : typeLabel(filter.type));
+  if (filter.rarity) parts.push(english ? englishRarityLabel(filter.rarity) : rarityStyle(filter.rarity).label);
+  if (filter.season) parts.push(english ? englishSeasonLabel(filter.season) : filter.season);
+  const search = filter.search.trim();
+  if (search) parts.push(english ? `Search “${search}”` : `поиск «${search}»`);
+  return parts.length ? parts.join(' · ') : (english ? 'All Items' : 'всё');
 }
 
 interface Props {
