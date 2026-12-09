@@ -38,15 +38,17 @@ function storeId(): string {
 }
 
 function hostingAuth() {
-  const store = storeId();
   const token = envOr('BLOB_READ_WRITE_TOKEN', '');
-  // An explicit token overrides OIDC. With a connected store the SDK can use
-  // OIDC first and fall back to the environment token when OIDC is unavailable.
-  return store ? { storeId: store } : token ? { token } : null;
+  // The token format already identifies the store. Older deployments may
+  // still use that variable even after the store has been upgraded to OIDC.
+  const legacyStore = /^vercel_blob_rw_([^_]+)_/.exec(token)?.[1];
+  const store = storeId().replace(/^store_/, '') || legacyStore;
+  return { store, token, legacyStore };
 }
 
 export function imageHostingConfigured(): boolean {
-  return hostingAuth() !== null;
+  const { store, token } = hostingAuth();
+  return Boolean(store || token);
 }
 
 const MISSING_STORAGE = 'Подключите публичное хранилище Vercel Blob к проекту Fortnite для GameBoost.';
@@ -54,12 +56,26 @@ const STORAGE_ACCESS_DENIED = 'Vercel Blob отклонил доступ. Про
 
 export type ImageHostingCheck = { ok: true } | { ok: false; error: string };
 
+async function withHostingAuth<T>(call: (auth: { storeId: string } | { token: string }) => Promise<T>): Promise<T> {
+  const { store, token, legacyStore } = hostingAuth();
+  if (!store) {
+    if (!token) throw new Error(MISSING_STORAGE);
+    return call({ token });
+  }
+  try {
+    return await call({ storeId: store });
+  } catch (error) {
+    if (error instanceof BlobAccessError && store === legacyStore) return call({ token });
+    throw error;
+  }
+}
+
 /** Read-only check used by the offer preview. */
 export async function checkImageHosting(): Promise<ImageHostingCheck> {
-  const auth = hostingAuth();
-  if (!auth) return { ok: false, error: MISSING_STORAGE };
+  if (!imageHostingConfigured()) return { ok: false, error: MISSING_STORAGE };
   try {
-    await list({ ...auth, limit: 1, prefix: 'collages/', abortSignal: AbortSignal.timeout(6000) });
+    const abortSignal = AbortSignal.timeout(6000);
+    await withHostingAuth(auth => list({ ...auth, limit: 1, prefix: 'collages/', abortSignal }));
     return { ok: true };
   } catch (error) {
     return {
@@ -90,9 +106,6 @@ export async function hostCollageImages(
 ): Promise<HostedImage[]> {
   if (!images.length) return [];
 
-  const auth = hostingAuth();
-  if (!auth) throw new Error(MISSING_STORAGE);
-
   // Changed content gets a new hash; identical re-uploads reuse the same path.
   const run = accountToken(accountId);
 
@@ -100,7 +113,7 @@ export async function hostCollageImages(
     images.map(async (image) => {
       const bytes=Buffer.from(image.base64,'base64');
       const digest=createHash('sha256').update(image.contentType).update(bytes).digest('hex');
-      const blob = await put(
+      const blob = await withHostingAuth(auth => put(
         `collages/${run}/${digest}/${image.filename}`,
         bytes,
         {
@@ -111,7 +124,7 @@ export async function hostCollageImages(
           addRandomSuffix: false,
           allowOverwrite:true,
         },
-      ).catch((error: unknown) => {
+      )).catch((error: unknown) => {
         if (error instanceof BlobAccessError) {
           throw new Error(STORAGE_ACCESS_DENIED);
         }
