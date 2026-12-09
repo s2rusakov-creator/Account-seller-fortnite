@@ -15,6 +15,18 @@ import type { OwnedItem } from '@/lib/fortnite/types';
 
 export type GroupMode = 'single' | 'type' | 'rarity';
 
+export interface CollageOptions {
+  mode: GroupMode;
+  selectedTypes: string[] | null;
+  hideName: boolean;
+}
+
+export const DEFAULT_COLLAGE_OPTIONS: CollageOptions = {
+  mode: 'single',
+  selectedTypes: null,
+  hideName: true,
+};
+
 export interface CollageGroup {
   key: string;
   /** Printed on the collage header and used to name the file. */

@@ -3,7 +3,7 @@ import { featuredUrl, iconUrl } from '@/lib/fortnite/images';
 import { renderRarityStyle } from '@/lib/fortnite/rarity';
 import type { LockerResult, OwnedItem } from '@/lib/fortnite/types';
 import { breakdown, headlineItems } from '@/lib/listing';
-import { loadImage, type CollagePage } from '@/lib/collage';
+import { encodeCanvas, loadImage, type CollagePage } from '@/lib/collage';
 
 /**
  * The account's headline, drawn as one picture.
@@ -169,12 +169,11 @@ export async function renderProfileCard(input: ProfileCardInput): Promise<Collag
     ctx.fillText(text, PAD, HEIGHT - 34, WIDTH - PAD * 2);
   }
 
-  const dataUrl = canvas.toDataURL('image/webp', 0.9);
-  const webp = dataUrl.startsWith('data:image/webp');
+  const { dataUrl, contentType, extension } = encodeCanvas(canvas, 0.9);
   return {
-    filename: webp ? 'fortnite-profile.webp' : 'fortnite-profile.png',
-    contentType: webp ? 'image/webp' : 'image/png',
-    dataUrl: webp ? dataUrl : canvas.toDataURL('image/png'),
+    filename: `fortnite-profile.${extension}`,
+    contentType,
+    dataUrl,
     itemCount: items.length,
   };
 }

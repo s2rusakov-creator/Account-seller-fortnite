@@ -148,24 +148,27 @@ const QUALITY = 0.86;
  * These pages are mostly photographic character art, which PNG stores
  * losslessly at roughly 3 MB a page — a full locker is then far past what any
  * marketplace accepts as a screenshot. WebP lands the same page near a fifth
- * of that with no visible difference at tile scale. A browser that cannot
- * encode a requested type hands back PNG rather than failing, so check what
- * actually came back instead of trusting the request.
+ * of that with no visible difference at tile scale. Browsers can return PNG
+ * for unsupported encodings or an empty data URL when they cannot encode.
  */
-function encode(canvas: HTMLCanvasElement): {
+export function encodeCanvas(canvas: HTMLCanvasElement, quality = QUALITY): {
   dataUrl: string;
   contentType: string;
   extension: string;
 } {
-  const webp = canvas.toDataURL('image/webp', QUALITY);
+  const webp = canvas.toDataURL('image/webp', quality);
   if (webp.startsWith('data:image/webp')) {
     return { dataUrl: webp, contentType: 'image/webp', extension: 'webp' };
   }
-  const jpeg = canvas.toDataURL('image/jpeg', QUALITY);
+  const jpeg = canvas.toDataURL('image/jpeg', quality);
   if (jpeg.startsWith('data:image/jpeg')) {
     return { dataUrl: jpeg, contentType: 'image/jpeg', extension: 'jpg' };
   }
-  return { dataUrl: canvas.toDataURL('image/png'), contentType: 'image/png', extension: 'png' };
+  const png = canvas.toDataURL('image/png');
+  if (png.startsWith('data:image/png;base64,') && png.length > 'data:image/png;base64,'.length) {
+    return { dataUrl: png, contentType: 'image/png', extension: 'png' };
+  }
+  throw new Error('Браузер не смог сохранить изображение.');
 }
 
 export interface CollageMeta {
@@ -260,7 +263,7 @@ export async function renderCollage(
       ctx.textAlign = 'left';
     });
 
-    const { dataUrl, contentType, extension } = encode(canvas);
+    const { dataUrl, contentType, extension } = encodeCanvas(canvas);
     pages.push({
       filename: `fortnite-${slug(meta.filterLabel)}-${page + 1}.${extension}`,
       contentType,

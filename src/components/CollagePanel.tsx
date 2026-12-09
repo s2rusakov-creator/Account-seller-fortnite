@@ -2,7 +2,7 @@
 
 import { applyFilter, filterLabel, type FilterState } from '@/components/Filters';
 import { ITEMS_PER_PAGE, pageCount, renderCollage, type CollagePage } from '@/lib/collage';
-import { GROUP_LABELS, planCollages, type GroupMode } from '@/lib/collage-plan';
+import { GROUP_LABELS, planCollages, type CollageOptions, type GroupMode } from '@/lib/collage-plan';
 import { download, toCsv, toJson, toTextList } from '@/lib/export';
 import { englishAccountName } from '@/lib/fortnite/english';
 import { typeLabel } from '@/lib/fortnite/rarity';
@@ -16,16 +16,22 @@ interface Props {
   items: OwnedItem[];
   allItems: OwnedItem[];
   filter: FilterState;
+  options: CollageOptions;
+  onOptionsChange: (options: CollageOptions) => void;
   pages: CollagePage[];
-  onPages: (pages: CollagePage[]) => void;
+  outdated: boolean;
+  onCollageStart: () => void;
+  onCollage: (pages: CollagePage[]) => void;
+  onCover: (page: CollagePage) => void;
   onBusyChange: (busy: boolean) => void;
 }
 
-export function CollagePanel({ locker, items, allItems, filter, pages, onPages, onBusyChange }: Props) {
+export function CollagePanel({
+  locker, items, allItems, filter, options, onOptionsChange, pages, outdated,
+  onCollageStart, onCollage, onCover, onBusyChange,
+}: Props) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [hideName, setHideName] = useState(true);
-  const [mode, setMode] = useState<GroupMode>('single');
-  const [selectedTypes, setSelectedTypes] = useState<string[] | null>(null);
+  const { hideName, mode, selectedTypes } = options;
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(false);
 
@@ -51,37 +57,37 @@ export function CollagePanel({ locker, items, allItems, filter, pages, onPages, 
   const totalPages = groups.reduce((sum, group) => sum + pageCount(group.items.length), 0);
 
   function toggleType(type: string) {
-    setSelectedTypes((current) => current?.includes(type)
-      ? current.filter((entry) => entry !== type)
-      : [...(current ?? []), type]);
+    onOptionsChange({
+      ...options,
+      selectedTypes: selectedTypes?.includes(type)
+        ? selectedTypes.filter((entry) => entry !== type)
+        : [...(selectedTypes ?? []), type],
+    });
   }
 
   async function render() {
     setError(null);
     onBusyChange(true);
-    // The profile card survives a re-render of the collage: it is built from
-    // the whole account rather than the current filter, so re-rendering the
-    // pages says nothing about whether it is still correct.
-    const card = pages.filter((page) => page.filename.startsWith('fortnite-profile'));
-    onPages(card);
+    onCollageStart();
     setProgress({ done: 0, total: totalPages });
 
     try {
-      const rendered: CollagePage[] = [...card];
+      const rendered: CollagePage[] = [];
       let done = 0;
       for (const group of groups) {
         const groupPages = await renderCollage(group.items, {
           displayName: englishAccountName(locker.displayName, locker.manual),
           filterLabel: group.label,
           hideName,
-          onProgress: () => setProgress({ done: ++done, total: totalPages }),
+          onProgress: () => {
+            done++;
+            if (mounted.current) setProgress({ done, total: totalPages });
+          },
         });
         if (!mounted.current) return;
         rendered.push(...groupPages);
-        // Handing pages over as each group finishes means a seller can start
-        // looking at the skins page while the emotes are still rendering.
-        onPages([...rendered]);
       }
+      onCollage(rendered);
     } catch (problem) {
       if (mounted.current) setError(problem instanceof Error ? problem.message : 'Не удалось собрать коллаж');
     } finally {
@@ -92,10 +98,6 @@ export function CollagePanel({ locker, items, allItems, filter, pages, onPages, 
     }
   }
 
-  /**
-   * The card goes in front of the collage pages, because a marketplace shows
-   * the first image as the listing's cover and a wall of tiles is a poor one.
-   */
   async function renderCard() {
     setError(null);
     onBusyChange(true);
@@ -103,7 +105,7 @@ export function CollagePanel({ locker, items, allItems, filter, pages, onPages, 
     try {
       const card = await renderProfileCard({ locker, items: allItems, hideName });
       if (!mounted.current) return;
-      onPages([card, ...pages.filter((page) => !page.filename.startsWith('fortnite-profile'))]);
+      onCover(card);
     } catch (problem) {
       if (mounted.current) setError(problem instanceof Error ? problem.message : 'Не удалось собрать карточку');
     } finally {
@@ -136,7 +138,7 @@ export function CollagePanel({ locker, items, allItems, filter, pages, onPages, 
           aria-label="Формат коллажа"
           value={mode}
           disabled={busy}
-          onChange={(event) => setMode(event.target.value as GroupMode)}
+          onChange={(event) => onOptionsChange({ ...options, mode: event.target.value as GroupMode })}
         >
           {(Object.keys(GROUP_LABELS) as GroupMode[]).map((key) => (
             <option key={key} value={key}>
@@ -149,7 +151,7 @@ export function CollagePanel({ locker, items, allItems, filter, pages, onPages, 
             type="checkbox"
             checked={hideName}
             disabled={busy}
-            onChange={(event) => setHideName(event.target.checked)}
+            onChange={(event) => onOptionsChange({ ...options, hideName: event.target.checked })}
           />
           скрыть ник
         </label>
@@ -163,7 +165,7 @@ export function CollagePanel({ locker, items, allItems, filter, pages, onPages, 
             aria-pressed={selectedTypes === null}
             data-active={selectedTypes === null}
             disabled={busy}
-            onClick={() => setSelectedTypes(null)}
+            onClick={() => onOptionsChange({ ...options, selectedTypes: null })}
           >
             Все типы
           </button>
@@ -213,6 +215,7 @@ export function CollagePanel({ locker, items, allItems, filter, pages, onPages, 
       )}
 
       {error && <p className="error" style={{ marginTop: 12 }}>{error}</p>}
+      {outdated && <p className="note" role="status">Настройки изменились. Соберите коллаж заново.</p>}
 
       {/*
         The one deliberately dark block on a light page. These are the pictures

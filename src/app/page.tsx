@@ -11,6 +11,7 @@ import { ScreenshotRedactor } from '@/components/ScreenshotRedactor';
 import { StatsStrip } from '@/components/StatsStrip';
 import { UploadPanel } from '@/components/UploadPanel';
 import type { CollagePage } from '@/lib/collage';
+import { DEFAULT_COLLAGE_OPTIONS, type CollageOptions } from '@/lib/collage-plan';
 import { compareItems } from '@/lib/fortnite/rarity';
 import type { LockerResult } from '@/lib/fortnite/types';
 import { breakdown, buildDescription, buildTitle, headlineItems } from '@/lib/listing';
@@ -56,7 +57,9 @@ export default function Home() {
 
   const [filter, setFilter] = useState<FilterState>(EMPTY_FILTER);
   const [limit, setLimit] = useState(FIRST_PAGE);
-  const [pages, setPages] = useState<CollagePage[]>([]);
+  const [collageOptions, setCollageOptions] = useState<CollageOptions>(DEFAULT_COLLAGE_OPTIONS);
+  const [collage, setCollage] = useState<{ key: string; pages: CollagePage[] } | null>(null);
+  const [cover, setCover] = useState<{ hideName: boolean; page: CollagePage } | null>(null);
   const [collageBusy, setCollageBusy] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -74,7 +77,9 @@ export default function Home() {
     setBuyerNote(DEFAULT_BUYER_NOTE);
     setFilter(EMPTY_FILTER);
     setLimit(FIRST_PAGE);
-    setPages([]);
+    setCollageOptions(DEFAULT_COLLAGE_OPTIONS);
+    setCollage(null);
+    setCover(null);
     setCollageBusy(false);
     setManual(false);
     setTab('collage');
@@ -107,6 +112,16 @@ export default function Home() {
   const sorted = useMemo(() => (locker ? [...locker.items].sort(compareItems) : []), [locker]);
   const filtered = useMemo(() => applyFilter(sorted, filter), [sorted, filter]);
   const label = filterLabel(filter);
+
+  const { mode, selectedTypes, hideName } = collageOptions;
+  const collageKey = JSON.stringify([
+    mode, hideName, filter.rarity, filter.season, filter.search.trim(),
+    mode === 'type' ? selectedTypes?.slice().sort() ?? null : filter.type,
+  ]);
+  const currentCollage = collage?.key === collageKey ? collage.pages : [];
+  const currentCover = cover?.hideName === hideName ? cover.page : null;
+  const pages = currentCover ? [currentCover, ...currentCollage] : currentCollage;
+  const offerPages = collage && !currentCollage.length ? [] : pages;
 
   useEffect(() => {
     if (!locker) return;
@@ -145,7 +160,9 @@ export default function Home() {
   function reset() {
     setLocker(null);
     setFilter(EMPTY_FILTER);
-    setPages([]);
+    setCollageOptions(DEFAULT_COLLAGE_OPTIONS);
+    setCollage(null);
+    setCover(null);
     setCollageBusy(false);
     setManual(false);
     clearLocker();
@@ -157,7 +174,7 @@ export default function Home() {
   }
 
   const tabs: { id: Tab; label: string; hint: string }[] = [
-    { id: 'collage', label: 'Коллаж', hint: pages.length ? `${pages.length} стр.` : 'не собран' },
+    { id: 'collage', label: 'Коллаж', hint: offerPages.length ? `${offerPages.length} стр.` : 'не собран' },
     { id: 'listing', label: 'Текст', hint: 'готов' },
     { id: 'offer', label: 'Оффер', hint: uploaded ? 'создан' : 'не выставлен' },
     { id: 'screenshot', label: 'Скриншот', hint: 'из игры' },
@@ -166,7 +183,7 @@ export default function Home() {
   const steps: { n: string; label: string; done: boolean; go: () => void }[] = [
     { n: '1', label: 'Аккаунт', done: true, go: () => window.scrollTo({ top: 0, behavior: 'smooth' }) },
     { n: '2', label: 'Предметы', done: true, go: () => window.scrollTo({ top: 0, behavior: 'smooth' }) },
-    { n: '3', label: 'Коллаж', done: pages.length > 0, go: () => openTab('collage') },
+    { n: '3', label: 'Коллаж', done: offerPages.length > 0, go: () => openTab('collage') },
     { n: '4', label: 'Оффер', done: uploaded, go: () => openTab('offer') },
   ];
 
@@ -289,12 +306,20 @@ export default function Home() {
 
               <div hidden={tab !== 'collage'}>
                 <CollagePanel
+                  key={`${locker.accountId}:${locker.readAt}`}
                   locker={locker}
                   items={filtered}
                   allItems={sorted}
                   filter={filter}
+                  options={collageOptions}
+                  onOptionsChange={setCollageOptions}
                   pages={pages}
-                  onPages={setPages}
+                  outdated={Boolean(collage?.pages.length && collage.key !== collageKey)}
+                  onCollageStart={() => {
+                    setCollage((current) => current?.key === collageKey ? current : { key: collageKey, pages: [] });
+                  }}
+                  onCollage={(rendered) => setCollage({ key: collageKey, pages: rendered })}
+                  onCover={(page) => setCover({ hideName, page })}
                   onBusyChange={setCollageBusy}
                 />
               </div>
@@ -318,7 +343,7 @@ export default function Home() {
                     description={description}
                     buyerNote={buyerNote}
                     onBuyerNote={setBuyerNote}
-                    pages={pages}
+                    pages={offerPages}
                     collageBusy={collageBusy}
                     itemCount={sorted.length}
                     onUploaded={() => setUploaded(true)}
@@ -346,8 +371,8 @@ export default function Home() {
               </div>
               <div className="row" style={{ marginLeft: 'auto' }}>
                 <span className="note" style={{ textAlign: 'right' }}>
-                  {pages.length
-                    ? `Коллаж готов: ${pages.length} стр.`
+                  {offerPages.length
+                    ? `Коллаж готов: ${offerPages.length} стр.`
                     : 'Осталось: собрать коллаж'}
                 </span>
                 <button className="btn" onClick={() => openTab('offer')}>
