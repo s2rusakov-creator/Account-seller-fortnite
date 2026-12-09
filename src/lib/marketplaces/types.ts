@@ -40,6 +40,11 @@ export interface ListingStats {
   outfitCount?: number;
   emoteCount?: number;
   pickaxeCount?: number;
+  backblingCount?: number;
+  gliderCount?: number;
+  wrapCount?: number;
+  loadingScreenCount?: number;
+  sprayCount?: number;
   /** Cosmetics from Chapter 1 seasons 1–4 — what a listing calls OG. */
   ogCount?: number;
   /** Names of the unobtainable cosmetics found on the account. */

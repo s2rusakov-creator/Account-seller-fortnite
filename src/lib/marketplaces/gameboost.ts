@@ -14,13 +14,8 @@ import { redact, type ListingInput, type MarketplaceAdapter, type UploadResult }
  *   credentials are an array of strings   not nested objects
  *   image_urls takes links                not base64 uploads
  *
- * **The Fortnite field names below are not verified.** Every game has its own
- * `account_data` schema, published at GET /v2/account-offers/templates/{slug},
- * and this app has no GameBoost key to read the Fortnite one with. The mapping
- * here is the obvious reading of the fields a Fortnite listing shows; run
- * `/api/gameboost-template?slug=fortnite` once a key is configured, diff it
- * against this list, and correct it. Unknown keys are the likeliest cause of a
- * 422 on the first live upload — which is why the dry run prints the payload.
+ * The Fortnite mapping follows the live /account-offers/templates/fortnite
+ * contract. Linked consoles do not tell us which other platforms can be linked.
  */
 
 const DEFAULT_BASE = 'https://api.gameboost.com/v2';
@@ -29,6 +24,28 @@ const DEFAULT_SLUG = 'fortnite';
 
 /** GameBoost prices in euros and rejects anything under this. */
 const MIN_PRICE_EUR = 0.99;
+
+const OFFER_FIELDS = new Set([
+  'game', 'game_id', 'title', 'description', 'price', 'credentials', 'is_manual',
+  'delivery_instructions', 'image_urls', 'account_data',
+]);
+const FORTNITE_FIELDS = new Set([
+  'platform', 'linkable_platforms', 'account_tags', 'outfits_count', 'emotes_count',
+  'pickaxes_count', 'backblings_count', 'gliders_count', 'wraps_count',
+  'loadings_count', 'sprays_count', 'account_level', 'v_bucks_count',
+]);
+
+function validationFields(body: unknown): string[] {
+  const errors = (body as { errors?: unknown } | null)?.errors;
+  if (!errors || typeof errors !== 'object' || Array.isArray(errors)) return [];
+  return Object.keys(errors).filter((key) => {
+    if (OFFER_FIELDS.has(key)) return true;
+    const [scope, field, index, extra] = key.split('.');
+    if (extra || (index !== undefined && !/^\d+$/.test(index))) return false;
+    if (scope === 'account_data') return FORTNITE_FIELDS.has(field);
+    return index === undefined && (scope === 'image_urls' || scope === 'credentials') && /^\d+$/.test(field);
+  });
+}
 
 /**
  * One credential per account being sold, as the free-form string v2 expects.
@@ -106,8 +123,6 @@ export const gameboost: MarketplaceAdapter = {
       price: Math.max(MIN_PRICE_EUR, Math.round(input.price * 100) / 100),
 
       credentials: credentialLines(input),
-      email_login: input.credentials.email,
-      email_password: input.credentials.emailPassword,
 
       is_manual: false,
       delivery_instructions: input.credentials.notes?.trim() || DEFAULT_BUYER_NOTE,
@@ -116,20 +131,17 @@ export const gameboost: MarketplaceAdapter = {
       image_urls: input.imageUrls,
 
       account_data: defined({
-        skins_count: stats.outfitCount,
-        cosmetics_count: stats.totalItems,
-        og_skins_count: stats.ogCount,
+        platform: 'PC',
+        outfits_count: stats.outfitCount,
+        emotes_count: stats.emoteCount,
+        pickaxes_count: stats.pickaxeCount,
+        backblings_count: stats.backblingCount,
+        gliders_count: stats.gliderCount,
+        wraps_count: stats.wrapCount,
+        loadings_count: stats.loadingScreenCount,
+        sprays_count: stats.sprayCount,
         account_level: stats.accountLevel,
-        battle_pass_level: stats.seasonLevel,
-        seasons_played: stats.seasonsPlayed,
-        wins_count: stats.wins,
-        vbucks: stats.vbucks,
-        // Platform links and a changeable name move a Fortnite price as much
-        // as the locker does, so they travel with the offer rather than only
-        // being mentioned in the description.
-        linked_platforms: stats.platforms?.length ? stats.platforms.join(', ') : undefined,
-        email_verified: stats.emailVerified,
-        name_change_available: stats.canChangeName,
+        v_bucks_count: stats.vbucks,
       }),
     });
   },
@@ -181,6 +193,7 @@ export const gameboost: MarketplaceAdapter = {
     }
 
     if (!response.ok) {
+      const fields = response.status === 422 ? validationFields(body) : [];
       /**
        * A 5xx is their server falling over, not a rejection of the offer, and
        * the two want different reactions: a 422 names the field to fix, a 500
@@ -191,10 +204,11 @@ export const gameboost: MarketplaceAdapter = {
         response.status >= 500
           ? 'GameBoost упал на своей стороне — оффер не создан. Повторите; если повторяется, ' +
             'ищите значение вне допустимого диапазона, а не отсутствующее поле.'
-          : 'GameBoost отклонил оффер. Сверьте account_data с /api/gameboost-template.';
+          : fields.length
+            ? 'GameBoost отклонил поля ' + fields.join(', ') + '.'
+            : 'GameBoost отклонил оффер.';
       return {
         ...result,
-        responseBody: body,
         error: `HTTP ${response.status} от ${endpoint} — ${whose}`,
       };
     }

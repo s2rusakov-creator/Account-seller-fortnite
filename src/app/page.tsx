@@ -117,12 +117,18 @@ export default function Home() {
   /** What the marketplaces are told about the account. */
   const listingStats = useMemo(() => {
     if (!locker) return {};
-    const { ogCount } = breakdown(sorted);
+    const { byType, ogCount } = breakdown(sorted);
+    const counts = new Map(byType.map(({ key, count }) => [key, count]));
     return {
       totalItems: sorted.length,
-      outfitCount: sorted.filter((item) => item.type === 'outfit').length,
-      emoteCount: sorted.filter((item) => item.type === 'emote').length,
-      pickaxeCount: sorted.filter((item) => item.type === 'pickaxe').length,
+      outfitCount: counts.get('outfit') ?? 0,
+      emoteCount: counts.get('emote') ?? 0,
+      pickaxeCount: counts.get('pickaxe') ?? 0,
+      backblingCount: counts.get('backpack') ?? 0,
+      gliderCount: counts.get('glider') ?? 0,
+      wrapCount: counts.get('wrap') ?? 0,
+      loadingScreenCount: counts.get('loadingscreen') ?? 0,
+      sprayCount: counts.get('spray') ?? 0,
       ogCount,
       notable: headlineItems(sorted),
       accountLevel: locker.stats.accountLevel,
