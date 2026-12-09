@@ -6,28 +6,37 @@ import { download, toCsv, toJson, toTextList } from '@/lib/export';
 import { counted, plural } from '@/lib/plural';
 import { renderProfileCard } from '@/lib/profile-card';
 import type { LockerResult, OwnedItem } from '@/lib/fortnite/types';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface Props {
   locker: LockerResult;
   /** Exactly what the filters currently select — collage and files must agree. */
   items: OwnedItem[];
+  allItems: OwnedItem[];
   filterLabel: string;
   pages: CollagePage[];
   onPages: (pages: CollagePage[]) => void;
+  onBusyChange: (busy: boolean) => void;
 }
 
-export function CollagePanel({ locker, items, filterLabel, pages, onPages }: Props) {
+export function CollagePanel({ locker, items, allItems, filterLabel, pages, onPages, onBusyChange }: Props) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [hideName, setHideName] = useState(true);
   const [mode, setMode] = useState<GroupMode>('single');
   const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const groups = planCollages(items, mode, filterLabel);
   const totalPages = groups.reduce((sum, group) => sum + pageCount(group.items.length), 0);
 
   async function render() {
     setError(null);
+    onBusyChange(true);
     // The profile card survives a re-render of the collage: it is built from
     // the whole account rather than the current filter, so re-rendering the
     // pages says nothing about whether it is still correct.
@@ -46,15 +55,19 @@ export function CollagePanel({ locker, items, filterLabel, pages, onPages }: Pro
           hideName,
           onProgress: () => setProgress({ done: ++done, total: totalPages }),
         });
+        if (!mounted.current) return;
         rendered.push(...groupPages);
         // Handing pages over as each group finishes means a seller can start
         // looking at the skins page while the emotes are still rendering.
         onPages([...rendered]);
       }
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Не удалось собрать коллаж');
+      if (mounted.current) setError(problem instanceof Error ? problem.message : 'Не удалось собрать коллаж');
     } finally {
-      setProgress(null);
+      if (mounted.current) {
+        setProgress(null);
+        onBusyChange(false);
+      }
     }
   }
 
@@ -64,14 +77,19 @@ export function CollagePanel({ locker, items, filterLabel, pages, onPages }: Pro
    */
   async function renderCard() {
     setError(null);
+    onBusyChange(true);
     setProgress({ done: 0, total: 1 });
     try {
-      const card = await renderProfileCard({ locker, items, hideName });
+      const card = await renderProfileCard({ locker, items: allItems, hideName });
+      if (!mounted.current) return;
       onPages([card, ...pages.filter((page) => !page.filename.startsWith('fortnite-profile'))]);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Не удалось собрать карточку');
+      if (mounted.current) setError(problem instanceof Error ? problem.message : 'Не удалось собрать карточку');
     } finally {
-      setProgress(null);
+      if (mounted.current) {
+        setProgress(null);
+        onBusyChange(false);
+      }
     }
   }
 
@@ -111,7 +129,7 @@ export function CollagePanel({ locker, items, filterLabel, pages, onPages }: Pro
       </div>
 
       <div className="row">
-        <button className="btn secondary" onClick={renderCard} disabled={busy || !items.length}>
+        <button className="btn secondary" onClick={renderCard} disabled={busy || !allItems.length}>
           Карточка профиля
         </button>
         <button

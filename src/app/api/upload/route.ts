@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAdapter } from '@/lib/marketplaces';
-import { hostCollageImages, imageHostingConfigured } from '@/lib/marketplaces/image-hosting';
+import { checkImageHosting, hostCollageImages, imageHostingConfigured } from '@/lib/marketplaces/image-hosting';
 import type { CollageImage, EldoradoImage, ListingInput, ListingStats, UploadResult } from '@/lib/marketplaces/types';
 import { MAX_TOTAL_IMAGE_BYTES, formatBytes, wireBytes } from '@/lib/upload-limits';
 import { notifyBot } from '@/lib/notify-bot';
@@ -22,6 +22,7 @@ interface UploadBody {
   currency?: string;
   marketplaces?: string[];
   dryRun?: boolean;
+  checkImageHosting?: boolean;
   gameSlug?: string;
   credentials?: {
     login?: string;
@@ -140,7 +141,7 @@ function validate(body: UploadBody): Checked {
  * Creates the offer on every selected marketplace.
  *
  * Each adapter runs independently so one failing platform never blocks the
- * other, and a dry run returns the exact payload without contacting anyone.
+ * other. A dry run previews the payload and can check Blob access without writing any files.
  */
 export async function POST(request: Request) {
   const body = await readJsonObject<UploadBody>(request);
@@ -209,5 +210,8 @@ export async function POST(request: Request) {
     });
   }
 
-  return NextResponse.json({ dryRun: checked.dryRun, results });
+  const imageHosting = checked.dryRun && body.checkImageHosting === true && checked.ids.includes('gameboost')
+    ? await checkImageHosting()
+    : undefined;
+  return NextResponse.json({ dryRun: checked.dryRun, results, imageHosting });
 }

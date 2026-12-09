@@ -6,6 +6,7 @@ import type { CollagePage } from '@/lib/collage';
 import { loadHistory, recordUploads, type UploadRecord } from '@/lib/history';
 import { counted } from '@/lib/plural';
 import type { ListingStats, UploadResult } from '@/lib/marketplaces/types';
+import type { ImageHostingCheck } from '@/lib/marketplaces/image-hosting';
 import { prepareMarketplaceImages } from '@/lib/publish-images';
 import { useEffect, useState } from 'react';
 
@@ -26,6 +27,7 @@ interface Props {
   onBuyerNote: (value: string) => void;
   /** Rendered collage pages, published one at a time before the offer. */
   pages: CollagePage[];
+  collageBusy: boolean;
   itemCount: number;
   /** Fires once a real offer is created, so the step bar can tick over. */
   onUploaded?: () => void;
@@ -49,6 +51,7 @@ export function UploadPanel({
   buyerNote,
   onBuyerNote,
   pages,
+  collageBusy,
   itemCount,
   onUploaded,
 }: Props) {
@@ -89,6 +92,7 @@ export function UploadPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [share, setShare] = useState(0);
   const [results, setResults] = useState<UploadResult[]>([]);
+  const [imageHosting, setImageHosting] = useState<ImageHostingCheck>();
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -147,6 +151,7 @@ export function UploadPanel({
     if (dealId && !dealReady) { setError('Дождитесь загрузки почты выбранной сделки или откройте карточку в боте заново.'); return; }
     setError(null);
     setResults([]);
+    setImageHosting(undefined);
     setShare(0);
     setBusy(dryRun ? 'Собираем payload…' : 'Готовим картинки…');
 
@@ -180,16 +185,22 @@ export function UploadPanel({
             currency,
             marketplaces: ready,
             dryRun,
+            checkImageHosting: dryRun,
             credentials: { login, password, email, emailPassword, emailProvider, notes: buyerNote },
             imageUrls,
             eldoradoImages,
           }),
         });
 
-        const body = (await response.json()) as { results?: UploadResult[]; error?: string };
+        const body = (await response.json()) as {
+          results?: UploadResult[];
+          imageHosting?: ImageHostingCheck;
+          error?: string;
+        };
         if (!response.ok) throw new Error(body.error ?? 'Загрузка не удалась');
 
         published = body.results ?? [];
+        setImageHosting(body.imageHosting);
       }
       const list = [...published, ...failures];
       setShare(1);
@@ -214,7 +225,7 @@ export function UploadPanel({
   }
 
   const canDryRun = selected.length > 0 && Number(price) > 0 && title.trim().length > 0;
-  const canUpload = canDryRun && login.trim().length > 0 && password.length > 0 && pages.length > 0;
+  const canUpload = canDryRun && login.trim().length > 0 && password.length > 0 && pages.length > 0 && !collageBusy;
   const uploading = busy !== null;
 
   return (
@@ -407,13 +418,19 @@ export function UploadPanel({
         </div>
       </div>
 
-      {!pages.length && (
+      {collageBusy && <p className="note" style={{ marginTop: 10 }}>Дождитесь окончания рендера коллажа.</p>}
+      {!collageBusy && !pages.length && (
         <p className="note" style={{ marginTop: 10 }}>
           Для реальной загрузки сначала соберите коллаж.
         </p>
       )}
 
       {error && <p className="error" style={{ marginTop: 12 }}>{error}</p>}
+      {imageHosting && (
+        <p className={imageHosting.ok ? 'note' : 'error'} role="status" style={{ marginTop: 12 }}>
+          {imageHosting.ok ? 'GameBoost: доступ к Vercel Blob подтверждён.' : imageHosting.error}
+        </p>
+      )}
 
       {results.map((result) => (
         <div

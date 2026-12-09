@@ -57,6 +57,7 @@ export default function Home() {
   const [filter, setFilter] = useState<FilterState>(EMPTY_FILTER);
   const [limit, setLimit] = useState(FIRST_PAGE);
   const [pages, setPages] = useState<CollagePage[]>([]);
+  const [collageBusy, setCollageBusy] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [buyerNote, setBuyerNote] = useState(DEFAULT_BUYER_NOTE);
@@ -74,6 +75,7 @@ export default function Home() {
     setFilter(EMPTY_FILTER);
     setLimit(FIRST_PAGE);
     setPages([]);
+    setCollageBusy(false);
     setManual(false);
     setTab('collage');
     setOfferOpened(false);
@@ -138,6 +140,7 @@ export default function Home() {
     setLocker(null);
     setFilter(EMPTY_FILTER);
     setPages([]);
+    setCollageBusy(false);
     setManual(false);
     clearLocker();
   }
@@ -278,15 +281,17 @@ export default function Home() {
                 ))}
               </div>
 
-              {tab === 'collage' && (
+              <div hidden={tab !== 'collage'}>
                 <CollagePanel
                   locker={locker}
                   items={filtered}
+                  allItems={sorted}
                   filterLabel={label}
                   pages={pages}
                   onPages={setPages}
+                  onBusyChange={setCollageBusy}
                 />
-              )}
+              </div>
               {tab === 'listing' && (
                 <ListingPanel
                   locker={locker}
@@ -308,6 +313,7 @@ export default function Home() {
                     buyerNote={buyerNote}
                     onBuyerNote={setBuyerNote}
                     pages={pages}
+                    collageBusy={collageBusy}
                     itemCount={sorted.length}
                     onUploaded={() => setUploaded(true)}
                   />

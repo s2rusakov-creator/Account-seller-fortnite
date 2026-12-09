@@ -1,4 +1,4 @@
-import { BlobAccessError, put } from '@vercel/blob';
+import { BlobAccessError, list, put } from '@vercel/blob';
 import { createHash } from 'node:crypto';
 import { envOr } from '@/lib/env';
 import type { CollageImage } from './types';
@@ -37,12 +37,38 @@ function storeId(): string {
   return envOr('BLOB_READ_WRITE_TOKEN_STORE_ID', '') || envOr('BLOB_STORE_ID', '');
 }
 
-function readWriteToken(): string {
-  return envOr('BLOB_READ_WRITE_TOKEN', '');
+function hostingAuth() {
+  const store = storeId();
+  const token = envOr('BLOB_READ_WRITE_TOKEN', '');
+  // An explicit token overrides OIDC. With a connected store the SDK can use
+  // OIDC first and fall back to the environment token when OIDC is unavailable.
+  return store ? { storeId: store } : token ? { token } : null;
 }
 
 export function imageHostingConfigured(): boolean {
-  return Boolean(readWriteToken() || storeId());
+  return hostingAuth() !== null;
+}
+
+const MISSING_STORAGE = 'Подключите публичное хранилище Vercel Blob к проекту Fortnite для GameBoost.';
+const STORAGE_ACCESS_DENIED = 'Vercel Blob отклонил доступ. Проверьте подключение хранилища к Production проекта Fortnite.';
+
+export type ImageHostingCheck = { ok: true } | { ok: false; error: string };
+
+/** Read-only check used by the offer preview. */
+export async function checkImageHosting(): Promise<ImageHostingCheck> {
+  const auth = hostingAuth();
+  if (!auth) return { ok: false, error: MISSING_STORAGE };
+  try {
+    await list({ ...auth, limit: 1, prefix: 'collages/', abortSignal: AbortSignal.timeout(6000) });
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof BlobAccessError
+        ? STORAGE_ACCESS_DENIED
+        : 'Не удалось проверить доступ к Vercel Blob. Проверьте подключение хранилища и повторите попытку.',
+    };
+  }
 }
 
 /**
@@ -64,14 +90,8 @@ export async function hostCollageImages(
 ): Promise<HostedImage[]> {
   if (!images.length) return [];
 
-  const token = readWriteToken();
-  const store = storeId();
-  if (!token && !store) {
-    throw new Error(
-      'Нет хранилища картинок: подключите Vercel Blob к проекту или задайте ' +
-        'BLOB_READ_WRITE_TOKEN. GameBoost принимает ссылки на картинки, а не загрузки.',
-    );
-  }
+  const auth = hostingAuth();
+  if (!auth) throw new Error(MISSING_STORAGE);
 
   // Changed content gets a new hash; identical re-uploads reuse the same path.
   const run = accountToken(accountId);
@@ -86,19 +106,14 @@ export async function hostCollageImages(
         {
           access: 'public',
           contentType: image.contentType,
-          // A token wins when present, since it works everywhere; otherwise
-          // the store id lets the SDK authenticate over OIDC on Vercel.
-          ...(token ? { token } : { storeId: store }),
+          ...auth,
           // The content hash already identifies this version of the page.
           addRandomSuffix: false,
           allowOverwrite:true,
         },
       ).catch((error: unknown) => {
         if (error instanceof BlobAccessError) {
-          throw new Error(
-            'Хранилище картинок GameBoost отклонило доступ. Переподключите Blob к проекту Fortnite ' +
-            'в Vercel или обновите BLOB_READ_WRITE_TOKEN от этого хранилища и выполните Redeploy.',
-          );
+          throw new Error(STORAGE_ACCESS_DENIED);
         }
         throw error;
       });
