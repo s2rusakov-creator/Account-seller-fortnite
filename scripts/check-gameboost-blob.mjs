@@ -53,7 +53,18 @@ test('GameBoost storage tries OIDC for the legacy store and only retries credent
     const blocked = await checkImageHosting();
     assert.equal(blocked.ok, false);
     assert.match(blocked.error, /Vercel Blob отклонил доступ/);
-    assert.deepEqual(requests, [{ bearer: 'Bearer ' + oidcToken, store: 'connectedtest', method: 'GET' }]);
+    assert.deepEqual(requests.splice(0), [{ bearer: 'Bearer ' + oidcToken, store: 'connectedtest', method: 'GET' }]);
+
+    denyOidc = false;
+    process.env.BLOB_STORE_ID = 'store_productiontest';
+    assert.deepEqual(await checkImageHosting(), { ok: true });
+    assert.deepEqual(requests.splice(0), [{ bearer: 'Bearer ' + oidcToken, store: 'productiontest', method: 'GET' }]);
+
+    delete process.env.VERCEL_OIDC_TOKEN;
+    const mismatched = await checkImageHosting();
+    assert.equal(mismatched.ok, false);
+    assert.match(mismatched.error, /относится к другому хранилищу/);
+    assert.deepEqual(requests, []);
   } finally {
     for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
     Object.assign(process.env, previous);
