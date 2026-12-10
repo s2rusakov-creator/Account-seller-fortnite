@@ -15,9 +15,27 @@ interface DeviceCode {
 
 type Phase = 'idle' | 'starting' | 'waiting' | 'reading';
 
-async function readEpicResponse<T>(response: Response, fallback: string): Promise<T> {
-  const body: (T & { error?: string }) | null = await response.json().catch(() => null);
-  if (!body) {
+class EpicNetworkError extends Error {
+  constructor() {
+    super('Связь с мини-приложением прервалась. Проверьте интернет и попробуйте ещё раз.');
+  }
+}
+
+async function requestEpic<T>(path: string, options: RequestInit, fallback: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, options);
+  } catch {
+    throw new EpicNetworkError();
+  }
+  let body: (T & { error?: string }) | null;
+  try {
+    body = await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw new EpicNetworkError();
+    body = null;
+  }
+  if (!body || typeof body !== 'object') {
     throw new Error(
       `Мини-приложение получило неожиданный ответ (HTTP ${response.status}). Попробуйте ещё раз.`,
     );
@@ -31,6 +49,7 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
   const [code, setCode] = useState<DeviceCode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [reconnecting, setReconnecting] = useState(false);
   const activeLogin = useRef<AbortController | null>(null);
 
   useEffect(
@@ -52,13 +71,30 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
     activeLogin.current = attempt;
     const { signal } = attempt;
     setError(null);
+    setReconnecting(false);
     setPhase('starting');
     setCode(null);
 
     let issued: DeviceCode;
+    const requestCode = () => requestEpic<DeviceCode>(
+      '/api/epic/device', { method: 'POST', signal }, 'Epic не выдал код',
+    );
     try {
-      const response = await fetch('/api/epic/device', { method: 'POST', signal });
-      issued = await readEpicResponse<DeviceCode>(response, 'Epic не выдал код');
+      try {
+        issued = await requestCode();
+      } catch (problem) {
+        if (!(problem instanceof EpicNetworkError) || signal.aborted) throw problem;
+        await new Promise((resolve) => setTimeout(resolve, 750));
+        if (signal.aborted) return;
+        issued = await requestCode();
+      }
+
+      if (!issued.userCode || !issued.deviceCode || !issued.verificationUri ||
+          !issued.verificationUriComplete || !issued.client ||
+          !Number.isFinite(issued.expiresIn) || issued.expiresIn <= 0 ||
+          !Number.isFinite(issued.interval)) {
+        throw new Error('Epic вернул неполные данные для входа. Запросите новый код.');
+      }
     } catch (problem) {
       if (signal.aborted) return;
       setError(problem instanceof Error ? problem.message : 'Не удалось начать вход');
@@ -70,10 +106,6 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
     setCode(issued);
     setSecondsLeft(issued.expiresIn);
     setPhase('waiting');
-    // Opening the code page for the seller saves them typing it; the code
-    // stays on screen because a blocked popup must not strand them.
-    window.open(issued.verificationUriComplete, '_blank', 'noopener,noreferrer');
-
     const deadline = Date.now() + issued.expiresIn * 1000;
     // Epic asks for one poll every `interval` seconds and answers
     // `slow_down` if that is ignored.
@@ -89,20 +121,22 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
       while (!signal.aborted && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, Math.min(wait, deadline - Date.now())));
         if (signal.aborted || Date.now() >= deadline) break;
+        // Telegram can suspend the webview while the seller is on Epic.
+        if (document.visibilityState === 'hidden') continue;
 
         try {
-          const response = await fetch('/api/epic/poll', {
+          const body = await requestEpic<{
+            status?: string;
+            locker?: LockerResult;
+          }>('/api/epic/poll', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ deviceCode: issued.deviceCode, client: issued.client }),
             signal,
-          });
-          const body = await readEpicResponse<{
-            status?: string;
-            locker?: LockerResult;
-          }>(response, 'Ошибка Epic');
+          }, 'Ошибка Epic');
 
           if (signal.aborted) return;
+          setReconnecting(false);
           if (body.status === 'pending') {
             // The seller is still signing in.
             continue;
@@ -121,8 +155,13 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
             setCode(null);
             return;
           }
+          throw new Error('Epic вернул неполные данные аккаунта. Запросите новый код.');
         } catch (problem) {
           if (signal.aborted) return;
+          if (problem instanceof EpicNetworkError) {
+            setReconnecting(true);
+            continue;
+          }
           setError(problem instanceof Error ? problem.message : 'Ошибка связи с Epic');
           setPhase('idle');
           return;
@@ -158,7 +197,9 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
           <span className="dot" />
           <span className="dot" />
           <span className="dot" />
-          <span>Ждём подтверждения от Epic — опрос каждые {Math.max(5, code.interval)} секунд</span>
+          <span role="status">
+            {reconnecting ? 'Связь прервалась. Повторяем проверку с тем же кодом…' : 'Ждём подтверждения от Epic'}
+          </span>
         </div>
 
         <div className="device-login">
@@ -203,16 +244,15 @@ export function EpicConnect({ onLocker }: { onLocker: (locker: LockerResult) => 
 
           <ol className="steps">
             <li>
-              Откройте{' '}
-              <a href={code.verificationUri} target="_blank" rel="noreferrer">
-                {code.verificationUri.replace('https://www.', '')}
-              </a>{' '}
-              и войдите в аккаунт, который продаёте.
+              <a className="btn" href={code.verificationUriComplete} target="_blank" rel="noreferrer" style={{ display: 'inline-block' }}>
+                Открыть Epic
+              </a>
             </li>
             <li>
-              Введите код <b>{code.userCode}</b> и подтвердите.
+              Войдите в нужный аккаунт и подтвердите код. Если он не подставился, введите{' '}
+              <b>{code.userCode}</b> на <a href={code.verificationUri} target="_blank" rel="noreferrer">странице активации</a>.
             </li>
-            <li>Список подтянется сюда сам — вкладку не закрывайте.</li>
+            <li>Вернитесь в мини-приложение. Список предметов загрузится автоматически.</li>
           </ol>
         </div>
       </section>
