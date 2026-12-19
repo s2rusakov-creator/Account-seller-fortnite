@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { POST } from '../src/app/api/finance-sales/route.ts';
+import { reconcileGameboostOrders } from '../src/lib/finance-sales.ts';
 
 const request = (body, authorization = 'Bearer bridge-secret', url = 'https://seller.example/api/finance-sales') =>
   new Request(url, { method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -76,4 +77,43 @@ test('finance bridge authenticates separately, validates operations, and hides p
     process.env = previous;
     globalThis.fetch = originalFetch;
   }
+});
+
+test('signed GameBoost ledger follows pagination and ignores duplicate payment ids and unrelated orders', async () => {
+  const previous = { ...process.env };
+  const originalFetch = globalThis.fetch;
+  process.env.GAMEBOOST_SALES_API_KEY = 'test-key';
+  const monetary = (amount, code = 'EUR') => ({ amount, value: amount / 100, currency: { code } });
+  const payment = (id, order, type, eur, usd) => ({ id, order_id: order, type,
+    amount_eur: monetary(eur), ...(usd === undefined ? {} : { amount_usd: monetary(usd, 'USD') }) });
+  const sale = 'account_sale';
+  const reversal = 'account_sale_cancellation';
+  const order = (id, state = 'completed', currency = 'EUR') => ({ platform: 'gameboost', id, state, currency, credited: 9000 });
+  const firstSale = payment(1, 'sale', sale, 9000);
+  const pages = [];
+  globalThis.fetch = async (target, options) => {
+    const url = new URL(target);
+    assert.equal(url.origin + url.pathname, 'https://api.gameboost.com/v2/payments');
+    assert.equal(options.method, 'GET');
+    assert.equal(url.searchParams.get('filter[type]'), `${sale},${reversal}`);
+    const page = url.searchParams.get('page');
+    pages.push(page);
+    return Response.json({ meta: { last_page: 2 }, data: page === '1' ? [
+      firstSale, payment(2, 'sale', reversal, -9000), payment(3, 'usd', sale, 8900, 9000),
+      payment(4, 'refund', sale, 9000), payment(5, 'open', sale, 9000), payment(90, 'unknown', sale, 99999),
+    ] : [
+      firstSale, payment(6, 'sale', sale, 9000), payment(7, 'refund', reversal, -9000),
+      payment(8, 'invalid', reversal, 10), { ...payment(9, 'wrong-order', sale, 1000), serviceable_id: 'sale' },
+    ] });
+  };
+  try {
+    const result = await reconcileGameboostOrders([
+      order('sale'), order('usd', 'completed', 'USD'), order('refund', 'refunded'), order('open', 'refunded'),
+      order('refund-without-entries', 'refunded'), order('invalid'), order('paid', 'paid'),
+    ]);
+    assert.deepEqual(pages, ['1', '2']);
+    assert.deepEqual(result.map((order) => order.walletReconciliation),
+      ['matched', 'matched', 'matched', 'mismatch', 'missing', 'unavailable', undefined]);
+    assert.equal(result[0].credited, 9000);
+  } finally { process.env = previous; globalThis.fetch = originalFetch; }
 });
