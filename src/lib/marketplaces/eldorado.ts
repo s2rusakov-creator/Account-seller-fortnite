@@ -93,7 +93,7 @@ async function requestToken(): Promise<string> {
   return body.accessToken;
 }
 
-async function accessToken(): Promise<string> {
+export async function accessToken(): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.value;
   // Параллельные запросы ждут один обмен, а не плодят токены.
   pendingToken ??= requestToken().finally(() => {

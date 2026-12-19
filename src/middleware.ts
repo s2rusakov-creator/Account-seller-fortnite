@@ -33,6 +33,9 @@ export async function middleware(request: NextRequest) {
   // Локальная разработка остаётся как была — закрывается только прод.
   if (process.env.NODE_ENV !== 'production') return NextResponse.next();
 
+  // This route authenticates machine requests with its own scoped secret.
+  if (request.nextUrl.pathname === '/api/finance-sales') return NextResponse.next();
+
   if (!authConfigured()) {
     return forbid(request, 'Сервис не настроен: нет AUTH_SECRET.');
   }
