@@ -61,7 +61,7 @@ test('finance bridge authenticates separately, validates operations, and hides p
     assert.equal((await POST(request({ operation: 'status' }, undefined, 'https://seller.example/api/finance-sales?key=x'))).status, 400);
     assert.equal((await POST(request({ operation: 'order', platform: 'gameboost', orderId: 'A'.repeat(1000) }))).status, 400);
     assert.equal(calls, 0);
-    assert.deepEqual(await (await POST(request({ operation: 'status' }))).json(), { gameboost: true, eldorado: true });
+    assert.deepEqual(await (await POST(request({ operation: 'status' }))).json(), { gameboost: true, eldorado: true, eldoradoReportOrdersV1: true });
     const sales = await (await POST(request({ operation: 'orders', platform: 'gameboost', page: 1 }))).json();
     assert.equal(sales.orders[0].walletReconciliation, 'matched');
     assert.equal(sales.orders[0].credited, 6000);

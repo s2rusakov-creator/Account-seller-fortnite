@@ -3,6 +3,7 @@ import {
   fetchEldoradoOrder, fetchGameboostOrder, fetchGameboostPayout, fetchMarketplacePage, listGameboostPayouts, marketplaceReady,
   reconcileEldoradoOrders, reconcileGameboostOrders, type MarketplaceOrder,
 } from '@/lib/finance-sales';
+import { eldoradoReportPage, fetchEldoradoReportOrders } from '@/lib/eldorado-report-orders';
 import { accessToken } from '@/lib/marketplaces/eldorado';
 
 export const runtime = 'nodejs';
@@ -61,7 +62,17 @@ export async function POST(request: Request): Promise<Response> {
   const fields = Object.keys(body).length;
   try {
     if (operation === 'status' && fields === 1) {
-      return reply({ gameboost: marketplaceReady('gameboost'), eldorado: marketplaceReady('eldorado') });
+      const eldorado = marketplaceReady('eldorado');
+      return reply({ gameboost: marketplaceReady('gameboost'), eldorado, eldoradoReportOrdersV1: eldorado });
+    }
+    if (operation === 'report-orders-v1') {
+      if (platform !== 'eldorado' || Object.keys(body).some((key) => !['operation', 'platform', 'page', 'cursor'].includes(key))) {
+        return reply({ error: 'invalid_request' }, 400);
+      }
+      const requested = eldoradoReportPage(page, body.cursor);
+      if (!requested) return reply({ error: 'invalid_request' }, 400);
+      if (!marketplaceReady('eldorado')) return reply({ error: 'marketplace_unavailable' }, 503);
+      return reply(await fetchEldoradoReportOrders(requested, await accessToken(), request.signal));
     }
     if ((operation === 'orders' || operation === 'order') && (platform === 'gameboost' || platform === 'eldorado') &&
         fields === 3 && (operation === 'orders' ? typeof page === 'number' && Number.isInteger(page) && page >= 1 && page <= 1000 : id(orderId))) {
