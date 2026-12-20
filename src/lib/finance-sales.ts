@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 type Platform = 'gameboost' | 'eldorado';
 const localDateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' });
 const todayInMoscow = (date: Date) => localDateFormat.format(date);
@@ -38,7 +39,34 @@ function instant(value: unknown): number | undefined {
   if (Number.isFinite(timestamp) && timestamp > 0 && timestamp < 8.64e15) return timestamp;
 }
 
+// Account identifiers stay inside the authenticated finance bridge.
+function deliveryIdentity(value: unknown, game: string) {
+  const secret = process.env.SALES_BRIDGE_SECRET?.trim();
+  if (!secret) return {};
+  const emails = new Set<string>();
+  function visit(v: unknown) {
+    if (typeof v === 'string') {
+      for (const m of v.matchAll(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/ig)) emails.add(m[0].toLowerCase());
+    } else if (v && typeof v === 'object') {
+      for (const [k,x] of Object.entries(v)) if (!/password|secret|token|backup/i.test(k)) visit(x);
+    }
+  }
+  visit(value);
+  if (emails.size !== 1) return {};
+  const identityGame = /^brawl stars$/i.test(game) ? 'bs' : /^fortnite$/i.test(game) ? 'fn' : undefined;
+  return { mailboxHash: createHmac('sha256',secret).update('account-v1:'+Array.from(emails)[0]).digest('hex'), identityGame } as const;
+}
+
+function eldoradoIdentity(detail: Json) {
+  const row = { ...detail, ...object(detail.order) };
+  const offer = object(row.offer);
+  return deliveryIdentity([row.accountDeliveryDetails, row.accountDetails, row.accountLogin,
+    row.deliveryDetails, offer.accountDeliveryDetails], text(row.gameName ?? offer.gameName ?? object(row.game).name));
+}
+
 export interface MarketplaceOrder {
+  mailboxHash?: string;
+  identityGame?: string;
   platform: Platform;
   id: string;
   offerId?: string;
@@ -78,6 +106,7 @@ export function gameboostOrder(value: unknown): MarketplaceOrder | null {
   const inferredFee = row.seller_fee == null && gross !== undefined && credited !== undefined && credited <= gross
     ? gross - credited : undefined;
   return {
+    ...(stage==='completed' && !row.is_disputed ? deliveryIdentity([row.credentials,row.offer_credentials],text(object(row.game).name)) : {}),
     platform: 'gameboost', id, offerId: orderId(row.account_offer_id ?? row.account_id ?? object(row.account_offer).id),
     state: stage, sourceStatus: status || undefined,
     disputed: !!row.dispute_case_id,
@@ -216,7 +245,7 @@ async function eldoradoOrderWithCommission(order: MarketplaceOrder, token: strin
   const sellerPayments = object({ ...detail, ...object(detail.order) }.sellerPayments);
   const fee = money(sellerPayments.sellerFees);
   if (!fee || fee.currency !== order.currency || fee.value > order.gross) return order;
-  return { ...order, date: current.date ?? order.date, completedOn: current.completedOn ?? order.completedOn,
+  return { ...order, ...eldoradoIdentity(detail), date: current.date ?? order.date, completedOn: current.completedOn ?? order.completedOn,
     fee: fee.value, credited: order.gross - fee.value };
 }
 

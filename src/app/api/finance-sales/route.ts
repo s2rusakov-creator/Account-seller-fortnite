@@ -45,7 +45,7 @@ function normalizedOrder(order: MarketplaceOrder) {
   const { platform, id, offerId, state, sourceStatus, disputed, date, completedOn, updated, refundDate,
     refundAmount, gross, credited, fee, currency, walletReconciliation } = order;
   const knownStatus = /^(?:delivered|received|canceled|cancelled|refunded|disputed|indispute|delivereddisputed|completed)$/;
-  return { platform, id, offerId, state, sourceStatus: sourceStatus && knownStatus.test(sourceStatus) ? sourceStatus : undefined,
+  return { platform, id, offerId, state, ...(order.mailboxHash ? { mailboxHash: order.mailboxHash, identityGame: order.identityGame } : {}), sourceStatus: sourceStatus && knownStatus.test(sourceStatus) ? sourceStatus : undefined,
     disputed, date, completedOn, updated, refundDate, refundAmount, gross, credited, fee, currency, walletReconciliation };
 }
 
