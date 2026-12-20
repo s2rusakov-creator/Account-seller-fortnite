@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, createHash } from 'node:crypto';
 type Platform = 'gameboost' | 'eldorado';
 const localDateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' });
 const todayInMoscow = (date: Date) => localDateFormat.format(date);
@@ -54,7 +54,7 @@ function deliveryIdentity(value: unknown, game: string) {
   visit(value);
   if (emails.size !== 1) return {};
   const identityGame = /^brawl stars$/i.test(game) ? 'bs' : /^fortnite$/i.test(game) ? 'fn' : undefined;
-  return { mailboxHash: createHmac('sha256',secret).update('account-v1:'+Array.from(emails)[0]).digest('hex'), identityGame } as const;
+  return { mailboxHash: createHmac('sha256',createHash('sha256').update('market-v1:'+secret).digest('hex')).update('account-v1:'+Array.from(emails)[0]).digest('hex'), identityGame } as const;
 }
 
 function eldoradoIdentity(detail: Json) {
